@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Paisa</string>
+    <string name="widget_description">Check today\'s spend, net balance, and log an expense straight from your Home Screen.</string>
+    <string name="widget_title_today_spend">Today\'s Spend</string>
+    <string name="widget_title_net_balance">Net Balance</string>
+    <string name="widget_action_expense">+ Expense</string>
+    <string name="widget_action_income">+ Income</string>
+    <string name="widget_action_gave">+ Gave</string>
+    <string name="quick_expense_title">Quick Log</string>
+</resources>

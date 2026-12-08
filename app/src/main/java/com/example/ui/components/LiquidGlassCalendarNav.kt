@@ -1,0 +1,526 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale as drawScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * Apple-style Liquid Glass Month / Calendar Navigation Bar:
+ * Matches the translucent frosted optical lens aesthetic of PaisaBottomNav and Liquid Glass FABs.
+ */
+@Composable
+fun LiquidGlassCalendarNavBar(
+    displayLabel: String,
+    onPreviousClick: () -> Unit,
+    onPickerClick: () -> Unit,
+    onNextClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    prevButtonTag: String? = null,
+    pickerButtonTag: String? = null,
+    nextButtonTag: String? = null
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LiquidGlassCircleButton(
+            onClick = onPreviousClick,
+            size = 42.dp,
+            modifier = if (prevButtonTag != null) Modifier.testTag(prevButtonTag) else Modifier
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Previous",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        LiquidGlassPillButton(
+            onClick = onPickerClick,
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            modifier = if (pickerButtonTag != null) Modifier.testTag(pickerButtonTag) else Modifier
+        ) {
+            Icon(
+                imageVector = Icons.Default.CalendarMonth,
+                contentDescription = "Open Calendar",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = displayLabel,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = "Select Date",
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        LiquidGlassCircleButton(
+            onClick = onNextClick,
+            size = 42.dp,
+            modifier = if (nextButtonTag != null) Modifier.testTag(nextButtonTag) else Modifier
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Next",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassCircleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp,
+    content: @Composable () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.91f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
+        label = "liquid_cal_circle_scale"
+    )
+    val pressLift by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 440f),
+        label = "liquid_cal_circle_lift"
+    )
+
+    val sheenBoost = pressLift * 0.12f
+    val shape = CircleShape
+
+    val coreBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF1A212C).copy(alpha = 0.56f),
+            Color(0xFF070A0F).copy(alpha = 0.64f),
+            Color(0xFF05070B).copy(alpha = 0.68f),
+            Color(0xFF161D28).copy(alpha = 0.58f)
+        )
+    )
+
+    val rimBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = (0.78f + sheenBoost).coerceAtMost(0.95f)),
+            Color(0xFFD8ECFF).copy(alpha = 0.26f + pressLift * 0.08f),
+            Color.White.copy(alpha = 0.18f + pressLift * 0.06f),
+            Color(0xFFD0E6FF).copy(alpha = 0.28f + pressLift * 0.08f),
+            Color.White.copy(alpha = (0.72f + sheenBoost).coerceAtMost(0.92f))
+        )
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .scale(pressScale)
+            .shadow(
+                elevation = 10.dp + (2.dp * pressLift),
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.65f),
+                spotColor = Color.Black.copy(alpha = 0.78f)
+            )
+            .clip(shape)
+            .background(coreBrush, shape)
+            .border(BorderStroke(1.2.dp, rimBrush), shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+    ) {
+        // Single-pass smooth optical caustics, specular crescents & inner depth contour
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(shape)
+        ) {
+            val w = this.size.width
+            val h = this.size.height
+
+            drawScale(scaleX = 1.35f, scaleY = 0.58f, pivot = Offset(w * 0.5f, 0f)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = (0.58f + sheenBoost).coerceAtMost(0.80f)),
+                            0.45f to Color(0xFFD6EAFF).copy(alpha = 0.24f),
+                            0.78f to Color(0xFFD6EAFF).copy(alpha = 0.05f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, 0f),
+                        radius = h * 0.54f
+                    ),
+                    radius = h * 0.54f,
+                    center = Offset(w * 0.5f, 0f)
+                )
+            }
+
+            drawScale(scaleX = 1.35f, scaleY = 0.58f, pivot = Offset(w * 0.5f, h)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = (0.52f + sheenBoost).coerceAtMost(0.74f)),
+                            0.45f to Color(0xFFC8E2FF).copy(alpha = 0.22f),
+                            0.78f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, h),
+                        radius = h * 0.54f
+                    ),
+                    radius = h * 0.54f,
+                    center = Offset(w * 0.5f, h)
+                )
+            }
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF04060A).copy(alpha = 0.42f),
+                        Color(0xFF06090F).copy(alpha = 0.18f),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.5f, h * 0.5f),
+                    radius = this.size.minDimension * 0.45f
+                )
+            )
+
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = (0.42f + sheenBoost).coerceAtMost(0.60f)),
+                        Color.White.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = h * 0.24f
+                ),
+                topLeft = Offset(w * 0.12f, 0.8.dp.toPx()),
+                size = Size(w * 0.76f, h * 0.25f)
+            )
+
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = (0.34f + sheenBoost).coerceAtMost(0.50f))
+                    ),
+                    startY = h * 0.76f,
+                    endY = h
+                ),
+                topLeft = Offset(w * 0.14f, h * 0.75f),
+                size = Size(w * 0.72f, h * 0.24f)
+            )
+
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.32f),
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.26f)
+                    )
+                ),
+                radius = (this.size.minDimension / 2f) - 1.8.dp.toPx(),
+                style = Stroke(width = 0.9.dp.toPx())
+            )
+        }
+
+        // Layer 3: Subtle white icon luminescence
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.24f + pressLift * 0.10f),
+                                Color(0xFFC8E4FF).copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            radius = this.size.minDimension * 0.65f
+                        )
+                    )
+                }
+        )
+
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassPillButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = 460f),
+        label = "liquid_cal_pill_scale"
+    )
+    val pressLift by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 440f),
+        label = "liquid_cal_pill_lift"
+    )
+
+    val sheenBoost = pressLift * 0.12f
+    val pillCorner = 24.dp
+    val shape = RoundedCornerShape(pillCorner)
+
+    val coreBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF1A212C).copy(alpha = 0.56f),
+            Color(0xFF070A0F).copy(alpha = 0.64f),
+            Color(0xFF05070B).copy(alpha = 0.68f),
+            Color(0xFF161D28).copy(alpha = 0.58f)
+        )
+    )
+
+    val rimBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = (0.80f + sheenBoost).coerceAtMost(0.95f)),
+            Color(0xFFD8ECFF).copy(alpha = 0.26f + pressLift * 0.08f),
+            Color.White.copy(alpha = 0.18f + pressLift * 0.06f),
+            Color(0xFFD0E6FF).copy(alpha = 0.28f + pressLift * 0.08f),
+            Color.White.copy(alpha = (0.74f + sheenBoost).coerceAtMost(0.92f))
+        )
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .scale(pressScale)
+            .shadow(
+                elevation = 12.dp + (2.dp * pressLift),
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.65f),
+                spotColor = Color.Black.copy(alpha = 0.80f)
+            )
+            .clip(shape)
+            .background(coreBrush, shape)
+            .border(BorderStroke(1.25.dp, rimBrush), shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+    ) {
+        // Single-pass smooth elliptical optical caustics, specular highlights & inner recessed contour
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(shape)
+        ) {
+            val w = this.size.width
+            val h = this.size.height
+            val cr = h / 2f
+
+            // Top smooth elliptical frosted caustic refraction band
+            drawScale(scaleX = 2.4f, scaleY = 0.56f, pivot = Offset(w * 0.5f, 0f)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = (0.58f + sheenBoost).coerceAtMost(0.80f)),
+                            0.45f to Color(0xFFD6EAFF).copy(alpha = 0.24f),
+                            0.78f to Color(0xFFD6EAFF).copy(alpha = 0.05f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, 0f),
+                        radius = h * 0.56f
+                    ),
+                    radius = h * 0.56f,
+                    center = Offset(w * 0.5f, 0f)
+                )
+            }
+
+            // Bottom smooth elliptical frosted caustic reflection band
+            drawScale(scaleX = 2.4f, scaleY = 0.56f, pivot = Offset(w * 0.5f, h)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = (0.52f + sheenBoost).coerceAtMost(0.74f)),
+                            0.45f to Color(0xFFC8E2FF).copy(alpha = 0.22f),
+                            0.78f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, h),
+                        radius = h * 0.56f
+                    ),
+                    radius = h * 0.56f,
+                    center = Offset(w * 0.5f, h)
+                )
+            }
+
+            // Subtle left & right curved-edge glass highlights
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                    startX = 0f,
+                    endX = w * 0.14f
+                )
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.14f)),
+                    startX = w * 0.86f,
+                    endX = w
+                )
+            )
+
+            // Soft central dark optical cavity for crystal-clear white month text
+            drawScale(scaleX = 2.1f, scaleY = 0.85f, pivot = Offset(w * 0.5f, h * 0.5f)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF04060A).copy(alpha = 0.44f),
+                            Color(0xFF06090F).copy(alpha = 0.20f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, h * 0.5f),
+                        radius = h * 0.48f
+                    ),
+                    radius = h * 0.48f,
+                    center = Offset(w * 0.5f, h * 0.5f)
+                )
+            }
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = (0.42f + sheenBoost).coerceAtMost(0.60f)),
+                        Color.White.copy(alpha = 0.09f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = h * 0.24f
+                ),
+                topLeft = Offset(1.dp.toPx(), 0.8.dp.toPx()),
+                size = Size(w - 2.dp.toPx(), h * 0.26f),
+                cornerRadius = CornerRadius(cr, cr)
+            )
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = (0.34f + sheenBoost).coerceAtMost(0.50f))
+                    ),
+                    startY = h * 0.76f,
+                    endY = h
+                ),
+                topLeft = Offset(1.dp.toPx(), h * 0.74f),
+                size = Size(w - 2.dp.toPx(), h * 0.25f),
+                cornerRadius = CornerRadius(cr, cr)
+            )
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.34f),
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.28f)
+                    )
+                ),
+                topLeft = Offset(1.8.dp.toPx(), 1.8.dp.toPx()),
+                size = Size(w - 3.6.dp.toPx(), h - 3.6.dp.toPx()),
+                cornerRadius = CornerRadius((cr - 1.8.dp.toPx()).coerceAtLeast(0f)),
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            ProvideTextStyle(
+                value = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 42.dp)
+                        .padding(contentPadding),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = content
+                )
+            }
+        }
+    }
+}

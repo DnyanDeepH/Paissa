@@ -1,0 +1,6 @@
+{
+  "name": "Paisa",
+  "description": "Smart expense and debt manager with people tracking and interactive visual analytics",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

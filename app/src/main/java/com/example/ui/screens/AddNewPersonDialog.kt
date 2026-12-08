@@ -1,0 +1,442 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.entity.AccountEntity
+import com.example.ui.components.FrostedGlassButton
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AddNewPersonDialog(
+    accounts: List<AccountEntity>,
+    currencySymbol: String = "₹",
+    onDismiss: () -> Unit,
+    onConfirm: (personName: String, amount: Double, accountId: Long, note: String, isYouGot: Boolean) -> Unit
+) {
+    var nameText by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    var isYouGot by remember { mutableStateOf(false) }
+    var selectedAccountId by remember {
+        mutableLongStateOf(accounts.firstOrNull()?.id ?: 0L)
+    }
+
+    val quickAmounts = listOf(
+        500 to "+${currencySymbol}500",
+        1000 to "+${currencySymbol}1K",
+        2000 to "+${currencySymbol}2K",
+        5000 to "+${currencySymbol}5K"
+    )
+
+    val dialogBg = Color(0xFF131923)
+    val cardBg = Color(0xFF1B2432)
+    val subtleBorder = Color.White.copy(alpha = 0.14f)
+    val slateAccent = Color(0xFF64748B)
+    val gaveAccent = Color(0xFFFF6D00)
+    val gaveHighlight = Color(0xFFFFAB40)
+    val gotAccent = Color(0xFF00C853)
+    val gotHighlight = Color(0xFF69F0AE)
+    val activeAccent = if (isYouGot) gotAccent else gaveAccent
+    val activeHighlight = if (isYouGot) gotHighlight else gaveHighlight
+
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = cardBg,
+        unfocusedContainerColor = cardBg,
+        focusedBorderColor = activeHighlight,
+        unfocusedBorderColor = subtleBorder,
+        focusedLabelColor = activeHighlight,
+        unfocusedLabelColor = Color(0xFF94A3B8),
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        cursorColor = Color.White,
+        focusedPlaceholderColor = Color(0xFF64748B),
+        unfocusedPlaceholderColor = Color(0xFF64748B)
+    )
+
+    val amount = amountText.toDoubleOrNull() ?: 0.0
+    val isValid = nameText.isNotBlank() && amount > 0 && selectedAccountId != 0L
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = dialogBg,
+            border = BorderStroke(1.dp, subtleBorder),
+            tonalElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 680.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                // Header Row
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(activeAccent.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PersonAdd,
+                            contentDescription = "New Person Record",
+                            tint = activeHighlight,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "New Person Record",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isYouGot) "Record money received from person" else "Record money given to person",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Scrollable Body
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    OutlinedTextField(
+                        value = nameText,
+                        onValueChange = { nameText = it },
+                        label = { Text("Person's Name") },
+                        placeholder = { Text("e.g. Ramesh, Priya, Rohit") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = textFieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_person_name_input"),
+                        singleLine = true
+                    )
+
+                    // Mode Toggle: You Gave vs You Got
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (!isYouGot) gaveAccent.copy(alpha = 0.28f) else cardBg,
+                            border = BorderStroke(
+                                width = if (!isYouGot) 1.4.dp else 1.dp,
+                                color = if (!isYouGot) gaveHighlight else subtleBorder
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { isYouGot = false }
+                                .testTag("new_person_you_gave_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "You Gave ($currencySymbol)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!isYouGot) Color.White else Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isYouGot) gotAccent.copy(alpha = 0.28f) else cardBg,
+                            border = BorderStroke(
+                                width = if (isYouGot) 1.4.dp else 1.dp,
+                                color = if (isYouGot) gotHighlight else subtleBorder
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { isYouGot = true }
+                                .testTag("new_person_you_got_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "You Got ($currencySymbol)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isYouGot) Color.White else Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    // Amount Input + Equal-Width Quick Amount Pills
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = amountText,
+                            onValueChange = { input ->
+                                val filtered = input.filter { it.isDigit() || it == '.' }
+                                if (filtered.count { it == '.' } <= 1) {
+                                    amountText = filtered
+                                }
+                            },
+                            label = {
+                                Text(if (isYouGot) "Amount Received ($currencySymbol)" else "Amount Given ($currencySymbol)")
+                            },
+                            placeholder = { Text("0") },
+                            leadingIcon = {
+                                Text(
+                                    text = currencySymbol,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = activeHighlight
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = textFieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("new_person_amount_input"),
+                            singleLine = true
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            quickAmounts.forEach { (amt, label) ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = cardBg,
+                                    border = BorderStroke(1.dp, subtleBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            val current = amountText.toDoubleOrNull() ?: 0.0
+                                            amountText = (current + amt).toLong().toString()
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Account Selector Pills
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isYouGot) "Received Into Account" else "Paid From Account",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFCBD5E1)
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            accounts.forEach { acc ->
+                                val isSelected = selectedAccountId == acc.id
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) activeAccent.copy(alpha = 0.28f) else cardBg,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.4.dp else 1.dp,
+                                        color = if (isSelected) activeHighlight else subtleBorder
+                                    ),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedAccountId = acc.id }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            text = acc.name,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { noteText = it },
+                        label = { Text("Note (Optional)") },
+                        placeholder = { Text("e.g. Paid for dinner, Project advance") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = textFieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_person_note_input"),
+                        singleLine = true
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Side-by-Side Footer Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FrostedGlassButton(
+                        onClick = onDismiss,
+                        accentColor = slateAccent,
+                        contentColor = Color.White,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .height(46.dp)
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    FrostedGlassButton(
+                        onClick = {
+                            if (isValid) {
+                                onConfirm(nameText.trim(), amount, selectedAccountId, noteText.trim(), isYouGot)
+                            }
+                        },
+                        enabled = isValid,
+                        accentColor = activeAccent,
+                        contentColor = Color.White,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .height(46.dp)
+                            .testTag("confirm_create_person_btn")
+                    ) {
+                        Text(
+                            text = "Add Record",
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
