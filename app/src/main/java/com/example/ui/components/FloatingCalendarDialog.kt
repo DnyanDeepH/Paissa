@@ -1,10 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,7 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -351,25 +359,17 @@ fun FloatingCalendarDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = pillIdleBg,
-                                border = BorderStroke(1.dp, borderFaint),
-                                modifier = Modifier.size(32.dp)
+                            LiquidGlassIconPill(
+                                onClick = { stepMonth(-1) },
+                                size = 34.dp,
+                                modifier = Modifier.testTag("cal_prev_month_btn")
                             ) {
-                                IconButton(
-                                    onClick = { stepMonth(-1) },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("cal_prev_month_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                        contentDescription = "Previous Month",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Previous Month",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
 
                             Text(
@@ -379,25 +379,17 @@ fun FloatingCalendarDialog(
                                 color = Color.White
                             )
 
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = pillIdleBg,
-                                border = BorderStroke(1.dp, borderFaint),
-                                modifier = Modifier.size(32.dp)
+                            LiquidGlassIconPill(
+                                onClick = { stepMonth(1) },
+                                size = 34.dp,
+                                modifier = Modifier.testTag("cal_next_month_btn")
                             ) {
-                                IconButton(
-                                    onClick = { stepMonth(1) },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("cal_next_month_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Next Month",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Next Month",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
 
@@ -428,82 +420,134 @@ fun FloatingCalendarDialog(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // 7-Column Responsive Calendar Day Grid (exact row count, zero wasted space)
+                        // 7-Column Responsive Calendar Day Grid with Shared Spring Liquid Glass Droplet
                         val (firstDayOffset, maxDays) = daysInMonthInfo
                         val totalCells = firstDayOffset + maxDays
                         val rowCount = (totalCells + 6) / 7
+                        val gridSpacing = 4.dp
 
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            for (row in 0 until rowCount) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    for (col in 0 until 7) {
-                                        val cellIndex = row * 7 + col
-                                        if (cellIndex < firstDayOffset || cellIndex >= totalCells) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .aspectRatio(1f)
-                                            )
-                                        } else {
-                                            val dayNum = cellIndex - firstDayOffset + 1
-                                            val isToday = displayedYear == todayCal.get(Calendar.YEAR) &&
-                                                displayedMonth == todayCal.get(Calendar.MONTH) &&
-                                                dayNum == todayCal.get(Calendar.DAY_OF_MONTH)
-                                            val isSelected = dayNum == selectedDay
-                                            val isWeekend = col == 0 || col == 6
+                        val hasSelectedDay = selectedDay in 1..maxDays
+                        val selectedCellIdx = if (hasSelectedDay) firstDayOffset + (selectedDay - 1) else -1
+                        var lastValidCol by remember {
+                            mutableIntStateOf(if (selectedCellIdx >= 0) selectedCellIdx % 7 else 0)
+                        }
+                        var lastValidRow by remember {
+                            mutableIntStateOf(if (selectedCellIdx >= 0) selectedCellIdx / 7 else 0)
+                        }
+                        if (selectedCellIdx >= 0) {
+                            lastValidCol = selectedCellIdx % 7
+                            lastValidRow = selectedCellIdx / 7
+                        }
 
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = when {
-                                                    isSelected -> skyPrimary
-                                                    isToday -> skyPrimary.copy(alpha = 0.16f)
-                                                    else -> Color.Transparent
-                                                },
-                                                border = when {
-                                                    isSelected -> BorderStroke(1.2.dp, skyAccent)
-                                                    isToday -> BorderStroke(1.2.dp, skyAccent.copy(alpha = 0.75f))
-                                                    else -> null
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .aspectRatio(1f)
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        selectedDay = dayNum
-                                                        onDateSelected(displayedYear, displayedMonth, dayNum, true)
-                                                    }
-                                                    .testTag("cal_day_$dayNum")
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Column(
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        verticalArrangement = Arrangement.Center
-                                                    ) {
-                                                        Text(
-                                                            text = dayNum.toString(),
-                                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
-                                                            color = when {
-                                                                isSelected -> Color.White
-                                                                isToday -> skyAccent
-                                                                isWeekend -> Color(0xFFCBD5E1)
-                                                                else -> Color.White
-                                                            }
-                                                        )
-                                                        if (isToday && !isSelected) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .padding(top = 1.dp)
-                                                                    .size(3.5.dp)
-                                                                    .clip(CircleShape)
-                                                                    .background(skyAccent)
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val cellSize = ((maxWidth - gridSpacing * 6) / 7f).coerceAtLeast(1.dp)
+                            val targetX = (cellSize + gridSpacing) * lastValidCol
+                            val targetY = (cellSize + gridSpacing) * lastValidRow
+
+                            val dropletX by animateDpAsState(
+                                targetValue = targetX,
+                                animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f),
+                                label = "cal_droplet_x"
+                            )
+                            val dropletY by animateDpAsState(
+                                targetValue = targetY,
+                                animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f),
+                                label = "cal_droplet_y"
+                            )
+                            val dropletScale by animateFloatAsState(
+                                targetValue = if (hasSelectedDay) 1f else 0.55f,
+                                animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+                                label = "cal_droplet_scale"
+                            )
+                            val dropletAlpha by animateFloatAsState(
+                                targetValue = if (hasSelectedDay) 1f else 0f,
+                                animationSpec = tween(durationMillis = 160),
+                                label = "cal_droplet_alpha"
+                            )
+
+                            if (dropletAlpha > 0.01f) {
+                                LiquidGlassDateDroplet(
+                                    size = cellSize,
+                                    accentColor = skyAccent,
+                                    modifier = Modifier
+                                        .offset(x = dropletX, y = dropletY)
+                                        .scale(dropletScale)
+                                        .alpha(dropletAlpha)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(gridSpacing)
+                            ) {
+                                for (row in 0 until rowCount) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(gridSpacing)
+                                    ) {
+                                        for (col in 0 until 7) {
+                                            val cellIndex = row * 7 + col
+                                            if (cellIndex < firstDayOffset || cellIndex >= totalCells) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .aspectRatio(1f)
+                                                )
+                                            } else {
+                                                val dayNum = cellIndex - firstDayOffset + 1
+                                                val isToday = displayedYear == todayCal.get(Calendar.YEAR) &&
+                                                    displayedMonth == todayCal.get(Calendar.MONTH) &&
+                                                    dayNum == todayCal.get(Calendar.DAY_OF_MONTH)
+                                                val isSelected = dayNum == selectedDay
+                                                val isWeekend = col == 0 || col == 6
+
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = when {
+                                                        isSelected -> Color.Transparent
+                                                        isToday -> skyPrimary.copy(alpha = 0.16f)
+                                                        else -> Color.Transparent
+                                                    },
+                                                    border = when {
+                                                        isSelected -> null
+                                                        isToday -> BorderStroke(1.2.dp, skyAccent.copy(alpha = 0.75f))
+                                                        else -> null
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .aspectRatio(1f)
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            selectedDay = dayNum
+                                                            onDateSelected(displayedYear, displayedMonth, dayNum, true)
+                                                        }
+                                                        .testTag("cal_day_$dayNum")
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.Center
+                                                        ) {
+                                                            Text(
+                                                                text = dayNum.toString(),
+                                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                                                color = when {
+                                                                    isSelected -> Color.White
+                                                                    isToday -> skyAccent
+                                                                    isWeekend -> Color(0xFFCBD5E1)
+                                                                    else -> Color.White
+                                                                }
                                                             )
+                                                            if (isToday && !isSelected) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .padding(top = 1.dp)
+                                                                        .size(3.5.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(skyAccent)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }

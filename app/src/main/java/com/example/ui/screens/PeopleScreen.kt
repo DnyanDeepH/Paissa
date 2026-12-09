@@ -60,6 +60,7 @@ import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.FrostedGlassIconButton
+import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.ui.viewmodel.PersonWithDebts
 import java.text.NumberFormat
@@ -916,12 +917,12 @@ private fun PersonRecordDetailPage(
                 }
 
                 if (!person.isFullySettled) {
-                    FrostedGlassButton(
+                    LiquidGlassActionPill(
                         onClick = onSettleAll,
-                        accentColor = gotAccent,
+                        tintColor = gotAccent,
                         contentColor = Color.White,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        cornerRadius = 14.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(40.dp)
                             .testTag("settle_all_${person.personName.replace(" ", "_").lowercase()}")
@@ -1077,17 +1078,18 @@ private fun PersonRecordDetailPage(
             }
         }
 
-        // 3. Prominent "You Gave" & "You Got" Frosted Glass Buttons
+        // 3. Prominent "You Gave" & "You Got" Liquid Glass Action Pills
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                FrostedGlassButton(
+                LiquidGlassActionPill(
                     onClick = onYouGaveClick,
-                    accentColor = gaveAccent,
+                    tintColor = gaveAccent,
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(16.dp),
+                    cornerRadius = 16.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp)
@@ -1106,11 +1108,12 @@ private fun PersonRecordDetailPage(
                     )
                 }
 
-                FrostedGlassButton(
+                LiquidGlassActionPill(
                     onClick = onYouGotClick,
-                    accentColor = gotAccent,
+                    tintColor = gotAccent,
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(16.dp),
+                    cornerRadius = 16.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp)

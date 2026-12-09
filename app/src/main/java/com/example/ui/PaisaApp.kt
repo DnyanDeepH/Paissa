@@ -58,6 +58,7 @@ import com.example.security.AppLockConfig
 import com.example.security.AppLockManager
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.FrostedGlassFab
+import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.PaisaBottomNav
 import com.example.ui.screens.AccountsScreen
 import com.example.ui.screens.AddAccountDialog
@@ -185,13 +186,11 @@ fun PaisaApp(
 
                     Spacer(modifier = Modifier.width(10.dp))
 
-                    // Sleek Frosted Glass PDF Export Action Pill
-                    FrostedGlassButton(
+                    // Sleek Apple-style Liquid Glass PDF Export Action Pill
+                    LiquidGlassActionPill(
                         onClick = { viewModel.openExportPdfDialog() },
-                        accentColor = Color(0xFF334155),
-                        contentColor = Color.White,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        cornerRadius = 19.dp,
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(38.dp)
                             .testTag("top_bar_export_pdf_button")

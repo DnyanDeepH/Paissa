@@ -81,6 +81,8 @@ import com.example.reminder.DailyReminderScheduler
 import com.example.security.AppLockConfig
 import com.example.settings.PaisaPreferencesManager
 import com.example.ui.components.FrostedGlassButton
+import com.example.ui.components.LiquidGlassSegmentItem
+import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.util.BackupRestoreSummary
 import com.example.util.DataPortabilityManager
@@ -672,35 +674,30 @@ fun SettingsScreen(
                         color = mutedText
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        PaisaPreferencesManager.AUTO_LOCK_OPTIONS.forEach { (seconds, label) ->
-                            val selected = settings.autoLockDelaySeconds == seconds
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) actionBlue.copy(alpha = 0.24f) else innerBg,
-                                border = BorderStroke(1.dp, if (selected) skyAccent else subtleBorder),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSetAutoLockDelay(seconds) }
-                                    .testTag("autolock_opt_$seconds")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) Color.White else mutedText,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                    val autoLockItems = remember {
+                        PaisaPreferencesManager.AUTO_LOCK_OPTIONS.map { (seconds, label) ->
+                            LiquidGlassSegmentItem(
+                                label = label,
+                                tintColor = Color(0xFF38BDF8),
+                                testTag = "autolock_opt_$seconds"
+                            )
                         }
                     }
+                    val selectedAutoLockIdx = remember(settings.autoLockDelaySeconds) {
+                        PaisaPreferencesManager.AUTO_LOCK_OPTIONS
+                            .indexOfFirst { it.first == settings.autoLockDelaySeconds }
+                            .coerceAtLeast(0)
+                    }
+                    LiquidGlassSegmentedControl(
+                        items = autoLockItems,
+                        selectedIndex = selectedAutoLockIdx,
+                        onSelect = { idx ->
+                            val seconds = PaisaPreferencesManager.AUTO_LOCK_OPTIONS[idx].first
+                            onSetAutoLockDelay(seconds)
+                        },
+                        height = 40.dp,
+                        cornerRadius = 13.dp
+                    )
                 }
 
                 HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))

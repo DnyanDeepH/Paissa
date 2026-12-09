@@ -59,6 +59,8 @@ import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
+import com.example.ui.components.LiquidGlassSegmentItem
+import com.example.ui.components.LiquidGlassSegmentedControl
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -260,83 +262,43 @@ fun AddTransactionSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Semantic 3-Tab Segmented Selector (Expense, Income, Gave)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, subtleBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    selectableTypes.forEach { type ->
-                        val isSelected = selectedType == type
-                        val tabAccent = when (type) {
-                            TransactionType.EXPENSE -> expenseAccent
-                            TransactionType.INCOME -> incomeAccent
-                            TransactionType.LENT -> lentAccent
-                            else -> expenseAccent
-                        }
-                        val tabHighlight = when (type) {
-                            TransactionType.EXPENSE -> expenseHighlight
-                            TransactionType.INCOME -> incomeHighlight
-                            TransactionType.LENT -> lentHighlight
-                            else -> expenseHighlight
-                        }
-                        val tabLabel = when (type) {
-                            TransactionType.EXPENSE -> "Expense"
-                            TransactionType.INCOME -> "Income"
-                            TransactionType.LENT -> "Gave"
-                            else -> "Expense"
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) tabAccent.copy(alpha = 0.28f) else Color.Transparent,
-                            border = if (isSelected) BorderStroke(1.2.dp, tabHighlight) else null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    selectedType = type
-                                    val cats = if (type == TransactionType.INCOME) incomeCategories
-                                    else expenseCategories
-                                    selectedCategory = cats.firstOrNull()?.name ?: "Other"
-                                }
-                                .testTag("type_seg_${type.name.lowercase()}")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
-                                Text(
-                                    text = tabLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color(0xFF94A3B8),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
+            // Sliding Apple-style Liquid Glass 3-Tab Switcher (Expense / Income / Gave)
+            val modeSegments = remember {
+                listOf(
+                    LiquidGlassSegmentItem(
+                        label = "Expense",
+                        tintColor = Color(0xFFFF3D57),
+                        icon = Icons.Default.Check,
+                        testTag = "type_seg_expense"
+                    ),
+                    LiquidGlassSegmentItem(
+                        label = "Income",
+                        tintColor = Color(0xFF00C853),
+                        icon = Icons.Default.Check,
+                        testTag = "type_seg_income"
+                    ),
+                    LiquidGlassSegmentItem(
+                        label = "Gave",
+                        tintColor = Color(0xFF38BDF8),
+                        icon = Icons.Default.Check,
+                        testTag = "type_seg_lent"
+                    )
+                )
             }
+            val selectedTypeIdx = selectableTypes.indexOf(selectedType).coerceAtLeast(0)
+            LiquidGlassSegmentedControl(
+                items = modeSegments,
+                selectedIndex = selectedTypeIdx,
+                onSelect = { idx ->
+                    val type = selectableTypes[idx]
+                    selectedType = type
+                    val cats = if (type == TransactionType.INCOME) incomeCategories
+                    else expenseCategories
+                    selectedCategory = cats.firstOrNull()?.name ?: "Other"
+                },
+                height = 46.dp,
+                cornerRadius = 16.dp
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 

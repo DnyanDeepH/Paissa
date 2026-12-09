@@ -63,6 +63,7 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassCalendarNavBar
+import com.example.ui.components.LiquidGlassFilterChip
 import com.example.ui.components.TransactionItemCard
 import com.example.ui.viewmodel.PaisaUiState
 import java.text.NumberFormat
@@ -380,86 +381,70 @@ fun OverviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val allSelected = uiState.selectedAccountFilterId == null
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (allSelected) Color(0xFF283548) else cardBg,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (allSelected) Color.White.copy(alpha = 0.24f) else subtleBorder
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onAccountFilterChange(null) }
+                    LiquidGlassFilterChip(
+                        selected = allSelected,
+                        onClick = { onAccountFilterChange(null) },
+                        accentColor = Color(0xFF38BDF8),
+                        idleBgColor = cardBg
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AccountBalanceWallet,
-                                contentDescription = null,
-                                tint = if (allSelected) Color.White else mutedText,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "All Accounts",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (allSelected) Color.White else Color(0xFFCBD5E1),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = if (allSelected) Color.White else mutedText,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "All Accounts",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (allSelected) Color.White else Color(0xFFCBD5E1),
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
 
                     uiState.accounts.forEach { accWithBal ->
                         val isSelected = uiState.selectedAccountFilterId == accWithBal.account.id
                         val accColor = Color(accWithBal.account.colorHex)
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) accColor.copy(alpha = 0.22f) else cardBg,
-                            border = BorderStroke(
-                                width = if (isSelected) 1.2.dp else 1.dp,
-                                color = if (isSelected) accColor else subtleBorder
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onAccountFilterChange(
-                                        if (isSelected) null else accWithBal.account.id
-                                    )
-                                }
+                        LiquidGlassFilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                onAccountFilterChange(
+                                    if (isSelected) null else accWithBal.account.id
+                                )
+                            },
+                            accentColor = accColor,
+                            idleBgColor = cardBg
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(accColor)
-                                )
-                                Spacer(modifier = Modifier.width(7.dp))
-                                Text(
-                                    text = accWithBal.account.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color(0xFFCBD5E1),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "${uiState.currencySymbol}${currencyFormatter.format(accWithBal.calculatedBalance)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) Color.White else mutedText,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(accColor)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Text(
+                                text = accWithBal.account.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (uiState.hideBalances) {
+                                    "${uiState.currencySymbol} ••••"
+                                } else {
+                                    "${uiState.currencySymbol}${currencyFormatter.format(accWithBal.calculatedBalance)}"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) Color.White else mutedText,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }

@@ -57,6 +57,7 @@ import com.example.data.local.entity.AccountEntity
 import com.example.data.model.AccountType
 import com.example.security.AppLockConfig
 import com.example.ui.components.FrostedGlassButton
+import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.viewmodel.AccountWithBalance
 import com.example.ui.viewmodel.PaisaUiState
 import java.text.NumberFormat
@@ -251,12 +252,12 @@ fun AccountsScreen(
                     color = Color.White
                 )
 
-                FrostedGlassButton(
+                LiquidGlassActionPill(
                     onClick = onAddAccountClick,
-                    accentColor = actionBlue,
+                    tintColor = actionBlue,
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+                    cornerRadius = 14.dp,
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(38.dp)
                         .testTag("add_account_btn")
