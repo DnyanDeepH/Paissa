@@ -49,6 +49,7 @@ fun TransactionItemCard(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onToggleSettled: (() -> Unit)? = null,
+    showDeleteButton: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val type = remember(transaction.type) { TransactionType.fromString(transaction.type) }
@@ -213,30 +214,32 @@ fun TransactionItemCard(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Amount and Delete Action
+            // Clean Right-Aligned Amount (swipe left to delete)
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = "$prefix$currencySymbol${currencyFormatter.format(transaction.amount)}",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = amountColor
                 )
 
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .testTag("delete_tx_btn_${transaction.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Delete entry",
-                        tint = mutedText.copy(alpha = 0.7f),
-                        modifier = Modifier.size(16.dp)
-                    )
+                if (showDeleteButton) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("delete_tx_btn_${transaction.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Delete entry",
+                            tint = mutedText.copy(alpha = 0.7f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }

@@ -72,11 +72,13 @@ object PdfExporter {
     private val COLOR_AMBER = Color.parseColor("#C2410C")          // Orange 700
     private val COLOR_AMBER_BG = Color.parseColor("#FFEDD5")       // Orange 100
     private val COLOR_SKY_BG = Color.parseColor("#E0F2FE")         // Sky 100
-    private val COLOR_TABLE_DEBIT_TINT = Color.parseColor("#FDF2F2")  // Soft rose Debit(-) column fill
-    private val COLOR_TABLE_CREDIT_TINT = Color.parseColor("#ECF7F0") // Soft mint Credit(+) column fill
-    private val COLOR_TABLE_BAL_DR = Color.parseColor("#DC2626")      // Crisp crimson Dr balance
-    private val COLOR_TABLE_RULE = Color.parseColor("#0F172A")        // Bold dark section divider
-    private val COLOR_TABLE_GRID = Color.parseColor("#475569")        // Crisp vertical/row ledger border
+    private val COLOR_TABLE_DEBIT_TINT = Color.parseColor("#FEE2E2")        // Crisp soft red Debit(-) highlight
+    private val COLOR_TABLE_DEBIT_TOTAL_TINT = Color.parseColor("#FECACA")  // Stronger red highlight for Grand Total
+    private val COLOR_TABLE_CREDIT_TINT = Color.parseColor("#DCFCE7")       // Crisp soft green Credit(+) highlight
+    private val COLOR_TABLE_CREDIT_TOTAL_TINT = Color.parseColor("#BBF7D0") // Stronger green highlight for Grand Total
+    private val COLOR_TABLE_BAL_DR = Color.parseColor("#DC2626")            // Crisp crimson Dr balance
+    private val COLOR_TABLE_RULE = Color.parseColor("#0F172A")              // Bold dark section divider
+    private val COLOR_TABLE_GRID = Color.parseColor("#475569")              // Crisp vertical/row ledger border
 
     private fun truncateText(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text
@@ -227,7 +229,9 @@ object PdfExporter {
         getCurrentY: () -> Float,
         setCurrentY: (Float) -> Unit,
         ensureSpace: (Float, (() -> Unit)?) -> Unit,
-        dateFormatPattern: String = "dd MMM yyyy"
+        dateFormatPattern: String = "dd MMM yyyy",
+        debitColor: Int = COLOR_DEBIT,
+        creditColor: Int = COLOR_CREDIT
     ): Triple<Double, Double, Double> {
         val cDate = MARGIN              // 223 pt (36..259)
         val cDebit = MARGIN + 223f      // 100 pt (259..359)
@@ -265,11 +269,11 @@ object PdfExporter {
             }
 
             paint.textSize = 8.4f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.color = when {
-                isSettled -> COLOR_CREDIT
-                balanceVal > 0 -> COLOR_TABLE_BAL_DR
-                else -> COLOR_CREDIT
+                isSettled -> creditColor
+                balanceVal > 0 -> debitColor
+                else -> creditColor
             }
             canvas.drawText(amountStr, amountRightX, baselineY, paint)
             paint.textAlign = Paint.Align.LEFT
@@ -290,13 +294,27 @@ object PdfExporter {
                 bottom = y + hdrH,
                 radius = 4f,
                 fillColor = COLOR_SURFACE_SUBTLE,
-                strokeColor = COLOR_BORDER,
-                strokeWidth = 0.7f
+                strokeColor = null
             )
 
-            // Vertical column dividers inside header
+            // Red & Green Column Header Highlights + Crisp Top Accent Bars
+            paint.style = Paint.Style.FILL
+            paint.color = COLOR_TABLE_DEBIT_TINT
+            canvas.drawRect(cDebit, y + 0.7f, cCredit, y + hdrH, paint)
+            paint.color = debitColor
+            canvas.drawRect(cDebit + 0.5f, y + 0.7f, cCredit - 0.5f, y + 2.9f, paint)
+
+            paint.color = COLOR_TABLE_CREDIT_TINT
+            canvas.drawRect(cCredit, y + 0.7f, cBal, y + hdrH, paint)
+            paint.color = creditColor
+            canvas.drawRect(cCredit + 0.5f, y + 0.7f, cBal - 0.5f, y + 2.9f, paint)
+
+            // Outer header border & vertical column dividers
             paint.style = Paint.Style.STROKE
             paint.color = COLOR_BORDER
+            paint.strokeWidth = 0.7f
+            canvas.drawRoundRect(RectF(MARGIN, y, RIGHT_EDGE, y + hdrH), 4f, 4f, paint)
+
             paint.strokeWidth = 0.6f
             listOf(cDebit, cCredit, cBal).forEach { vx ->
                 canvas.drawLine(vx, y, vx, y + hdrH, paint)
@@ -308,16 +326,19 @@ object PdfExporter {
             canvas.drawLine(MARGIN, y + hdrH, RIGHT_EDGE, y + hdrH, paint)
             paint.style = Paint.Style.FILL
 
-            // Column headers
-            paint.color = COLOR_TEXT_DARK
+            // Column headers with matching red Debit(-) and green Credit(+) colors
             paint.textSize = 8.6f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            canvas.drawText("Date", cDate + 8f, y + 16.5f, paint)
+            paint.color = COLOR_TEXT_DARK
+            canvas.drawText("Date", cDate + 8f, y + 17f, paint)
 
             paint.textAlign = Paint.Align.RIGHT
-            canvas.drawText("Debit(-)", cCredit - 8f, y + 16.5f, paint)
-            canvas.drawText("Credit(+)", cBal - 8f, y + 16.5f, paint)
-            canvas.drawText("Balance", RIGHT_EDGE - 8f, y + 16.5f, paint)
+            paint.color = debitColor
+            canvas.drawText("Debit(-)", cCredit - 8f, y + 17f, paint)
+            paint.color = creditColor
+            canvas.drawText("Credit(+)", cBal - 8f, y + 17f, paint)
+            paint.color = COLOR_TEXT_DARK
+            canvas.drawText("Balance", RIGHT_EDGE - 8f, y + 17f, paint)
             paint.textAlign = Paint.Align.LEFT
 
             setCurrentY(y + hdrH)
@@ -520,14 +541,15 @@ object PdfExporter {
                     canvas.drawText(dateShort, cDate + 8f, midBaseline, paint)
                 }
 
-                // Columns 2 & 3: Debit(-) and Credit(+)
+                // Columns 2 & 3: Debit(-) in Red & Credit(+) in Green
                 paint.textAlign = Paint.Align.RIGHT
-                paint.color = COLOR_TEXT_DARK
                 paint.textSize = 8.4f
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 if (entry.isCredit) {
+                    paint.color = creditColor
                     canvas.drawText(currencyFormatter.format(entry.amount), cBal - 8f, midBaseline, paint)
                 } else {
+                    paint.color = debitColor
                     canvas.drawText(currencyFormatter.format(entry.amount), cCredit - 8f, midBaseline, paint)
                 }
                 paint.textAlign = Paint.Align.LEFT
@@ -538,7 +560,7 @@ object PdfExporter {
                 setCurrentY(y + rowH)
             }
 
-            // Monthly Subtotal Row ("<Month> Total" | Month Debit | Month Credit | blank)
+            // Monthly Subtotal Row ("<Month> Total" | Month Debit [red] | Month Credit [green] | blank)
             ensureSpace(28f) { drawTableHeaderBar() }
             run {
                 val canvas = getCanvas()
@@ -547,7 +569,14 @@ object PdfExporter {
 
                 paint.style = Paint.Style.FILL
                 paint.color = Color.WHITE
-                canvas.drawRect(MARGIN, y, RIGHT_EDGE, y + subH, paint)
+                canvas.drawRect(cDate, y, cDebit, y + subH, paint)
+                canvas.drawRect(cBal, y, RIGHT_EDGE, y + subH, paint)
+
+                paint.color = COLOR_TABLE_DEBIT_TINT
+                canvas.drawRect(cDebit, y, cCredit, y + subH, paint)
+
+                paint.color = COLOR_TABLE_CREDIT_TINT
+                canvas.drawRect(cCredit, y, cBal, y + subH, paint)
 
                 paint.style = Paint.Style.STROKE
                 paint.color = COLOR_BORDER
@@ -570,11 +599,13 @@ object PdfExporter {
                 val baseline = y + 15.5f
                 paint.color = COLOR_TEXT_DARK
                 paint.textSize = 8.4f
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 canvas.drawText("$monthOnlyLabel Total", cDate + 8f, baseline, paint)
 
                 paint.textAlign = Paint.Align.RIGHT
+                paint.color = debitColor
                 canvas.drawText(currencyFormatter.format(monthDebit), cCredit - 8f, baseline, paint)
+                paint.color = creditColor
                 canvas.drawText(currencyFormatter.format(monthCredit), cBal - 8f, baseline, paint)
                 paint.textAlign = Paint.Align.LEFT
 
@@ -582,7 +613,7 @@ object PdfExporter {
             }
         }
 
-        // Grand Closing Totals Row
+        // Grand Closing Totals Row with Red & Green Highlight Cells
         ensureSpace(34f) { drawTableHeaderBar() }
         run {
             val canvas = getCanvas()
@@ -591,7 +622,14 @@ object PdfExporter {
 
             paint.style = Paint.Style.FILL
             paint.color = COLOR_SURFACE_BAND
-            canvas.drawRect(MARGIN, y, RIGHT_EDGE, y + totH, paint)
+            canvas.drawRect(cDate, y, cDebit, y + totH, paint)
+            canvas.drawRect(cBal, y, RIGHT_EDGE, y + totH, paint)
+
+            paint.color = COLOR_TABLE_DEBIT_TOTAL_TINT
+            canvas.drawRect(cDebit, y, cCredit, y + totH, paint)
+
+            paint.color = COLOR_TABLE_CREDIT_TOTAL_TINT
+            canvas.drawRect(cCredit, y, cBal, y + totH, paint)
 
             paint.style = Paint.Style.STROKE
             paint.color = COLOR_TABLE_RULE
@@ -614,7 +652,9 @@ object PdfExporter {
             canvas.drawText("Grand Total", cDate + 8f, baseline, paint)
 
             paint.textAlign = Paint.Align.RIGHT
+            paint.color = debitColor
             canvas.drawText(currencyFormatter.format(grandTotalDebit), cCredit - 8f, baseline, paint)
+            paint.color = creditColor
             canvas.drawText(currencyFormatter.format(grandTotalCredit), cBal - 8f, baseline, paint)
             paint.textAlign = Paint.Align.LEFT
 
@@ -1212,7 +1252,9 @@ object PdfExporter {
                     getCurrentY = { currentY },
                     setCurrentY = { currentY = it },
                     ensureSpace = { req, onNew -> ensureSpace(req, onNew) },
-                    dateFormatPattern = safeDatePattern
+                    dateFormatPattern = safeDatePattern,
+                    debitColor = COLOR_DEBIT,
+                    creditColor = COLOR_CREDIT
                 )
             }
 
@@ -1451,7 +1493,9 @@ object PdfExporter {
                 getCurrentY = { currentY },
                 setCurrentY = { currentY = it },
                 ensureSpace = { req, onNew -> ensureSpace(req, onNew) },
-                dateFormatPattern = safeDatePattern
+                dateFormatPattern = safeDatePattern,
+                debitColor = COLOR_AMBER,
+                creditColor = COLOR_CREDIT
             )
 
             drawStandardFooter(canvas, paint, "Paisa Party Statement  •  ${person.personName}", docId, pageNumber)

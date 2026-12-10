@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale as drawScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +72,7 @@ fun LiquidGlassCalendarNavBar(
     pickerButtonTag: String? = null,
     nextButtonTag: String? = null
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -78,7 +81,10 @@ fun LiquidGlassCalendarNavBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         LiquidGlassCircleButton(
-            onClick = onPreviousClick,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onPreviousClick()
+            },
             size = 42.dp,
             modifier = if (prevButtonTag != null) Modifier.testTag(prevButtonTag) else Modifier
         ) {
@@ -91,7 +97,10 @@ fun LiquidGlassCalendarNavBar(
         }
 
         LiquidGlassPillButton(
-            onClick = onPickerClick,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onPickerClick()
+            },
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
             modifier = if (pickerButtonTag != null) Modifier.testTag(pickerButtonTag) else Modifier
         ) {
@@ -119,7 +128,10 @@ fun LiquidGlassCalendarNavBar(
         }
 
         LiquidGlassCircleButton(
-            onClick = onNextClick,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNextClick()
+            },
             size = 42.dp,
             modifier = if (nextButtonTag != null) Modifier.testTag(nextButtonTag) else Modifier
         ) {

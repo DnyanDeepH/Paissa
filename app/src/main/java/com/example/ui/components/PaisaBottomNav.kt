@@ -206,7 +206,7 @@ fun PaisaBottomNav(
 
     val backgroundColor = MaterialTheme.colorScheme.background
     val trackHeight = 58.dp
-    val totalBarHeight = 76.dp
+    val totalBarHeight = 72.dp
     val trackShape = CircleShape
 
     Box(
@@ -239,7 +239,7 @@ fun PaisaBottomNav(
             contentAlignment = Alignment.Center
         ) {
             val containerWidth = maxWidth
-            val horizontalTrackPadding = 6.dp
+            val horizontalTrackPadding = 5.dp
             val slotsWidth = (containerWidth - horizontalTrackPadding * 2).coerceAtLeast(1.dp)
             val slotWidth = slotsWidth / items.size
 
@@ -401,27 +401,28 @@ fun PaisaBottomNav(
                 )
 
                 // 2. Single Shared Animated Apple-style Liquid Glass Optical Lens Indicator
+                // Compact & tucked neatly inside the track when resting on an active page;
+                // smoothly swells into a magnified floating droplet when held or dragged.
                 val minEdge = minOf(leftEdge.value, rightEdge.value)
                 val maxEdge = maxOf(leftEdge.value, rightEdge.value)
                 val stretchFactor = abs(rightEdge.value - leftEdge.value).coerceIn(0f, 1.8f)
 
-                val restHorizontalOverhang = 3.dp + (2.dp * liftAmount)
-                val rawLeft = horizontalTrackPadding + slotWidth * minEdge - restHorizontalOverhang
-                val rawRight = horizontalTrackPadding + slotWidth * (maxEdge + 1f) + restHorizontalOverhang
-                val clampedLeft = rawLeft.coerceIn(0.dp, (containerWidth - slotWidth * 0.85f).coerceAtLeast(0.dp))
-                val clampedRight = rawRight.coerceIn(clampedLeft + slotWidth * 0.82f, containerWidth)
-                val lensWidth = (clampedRight - clampedLeft).coerceAtLeast(slotWidth)
+                val horizontalInset = 2.5.dp - (6.5.dp * liftAmount)
+                val rawLeft = horizontalTrackPadding + slotWidth * minEdge + horizontalInset
+                val rawRight = horizontalTrackPadding + slotWidth * (maxEdge + 1f) - horizontalInset
+                val minLensWidth = (slotWidth - 6.dp).coerceAtLeast(52.dp)
+                val clampedLeft = rawLeft.coerceIn(0.dp, (containerWidth - minLensWidth).coerceAtLeast(0.dp))
+                val clampedRight = rawRight.coerceIn(clampedLeft + minLensWidth, containerWidth)
+                val lensWidth = (clampedRight - clampedLeft).coerceAtLeast(minLensWidth)
 
-                // Elastic liquid swell on hold/drag + subtle vertical compression during fast stretch
-                val targetLensHeight = (70.dp + (4.dp * liftAmount) - (stretchFactor * 4.5f).dp)
-                    .coerceIn(62.dp, 75.dp)
+                val targetLensHeight = (48.dp + (19.dp * liftAmount) + (3.dp * stretchFactor.coerceAtMost(1f)) - (stretchFactor * 2.5f).dp)
+                    .coerceIn(46.dp, 68.dp)
                 val lensHeight by animateDpAsState(
                     targetValue = targetLensHeight,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 440f),
                     label = "liquid_lens_height"
                 )
-                val lensCornerRadius = (25.dp + (stretchFactor * 4f).dp + (1.5f * liftAmount).dp)
-                    .coerceAtMost(32.dp)
+                val lensCornerRadius = (lensHeight / 2f).coerceIn(22.dp, 30.dp)
 
                 LiquidGlassLens(
                     width = lensWidth,
@@ -457,13 +458,13 @@ fun PaisaBottomNav(
 
                         val iconScale by animateFloatAsState(
                             targetValue = when {
-                                isSelected && (isDragging || isHoldingLens) -> 1.13f
-                                isSelected -> 1.08f
-                                else -> 0.98f
+                                isSelected && (isDragging || isHoldingLens) -> 1.12f
+                                isSelected -> 1.02f
+                                else -> 0.96f
                             },
                             animationSpec = spring(
-                                dampingRatio = 0.65f,
-                                stiffness = 380f
+                                dampingRatio = 0.68f,
+                                stiffness = 400f
                             ),
                             label = "nav_icon_scale"
                         )
@@ -507,18 +508,18 @@ fun PaisaBottomNav(
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(24.dp)
                                 ) {
                                     if (iconGlowAlpha > 0.01f) {
                                         Box(
                                             modifier = Modifier
-                                                .size(30.dp)
+                                                .size(24.dp)
                                                 .drawBehind {
                                                     drawCircle(
                                                         brush = Brush.radialGradient(
                                                             colors = listOf(
-                                                                Color.White.copy(alpha = 0.34f * iconGlowAlpha),
-                                                                Color(0xFFC8E4FF).copy(alpha = 0.12f * iconGlowAlpha),
+                                                                Color.White.copy(alpha = 0.30f * iconGlowAlpha),
+                                                                Color(0xFFC8E4FF).copy(alpha = 0.10f * iconGlowAlpha),
                                                                 Color.Transparent
                                                             ),
                                                             radius = size.minDimension * 0.68f
@@ -533,7 +534,7 @@ fun PaisaBottomNav(
                                         contentDescription = item.label,
                                         tint = iconTint,
                                         modifier = Modifier
-                                            .size(22.dp)
+                                            .size(20.dp)
                                             .scale(iconScale)
                                     )
                                 }
@@ -554,21 +555,19 @@ fun PaisaBottomNav(
                                             shrinkTowards = Alignment.Top
                                         )
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Spacer(modifier = Modifier.height(1.dp))
-                                        Text(
-                                            text = item.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
-                                                letterSpacing = 0.15.sp
-                                            ),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Clip
-                                        )
-                                    }
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            letterSpacing = 0.1.sp
+                                        ),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip
+                                    )
                                 }
                             }
                         }
@@ -681,14 +680,14 @@ private fun LiquidGlassLens(
             .width(width)
             .height(height)
             .shadow(
-                elevation = 16.dp + (4.dp * liftAmount),
+                elevation = 6.dp + (12.dp * liftAmount),
                 shape = lensShape,
-                ambientColor = Color.Black.copy(alpha = 0.72f),
-                spotColor = Color.Black.copy(alpha = 0.85f)
+                ambientColor = Color.Black.copy(alpha = 0.60f),
+                spotColor = Color.Black.copy(alpha = 0.75f)
             )
             .clip(lensShape)
             .background(coreBrush, lensShape)
-            .border(BorderStroke(1.25.dp + (0.25.dp * liftAmount), rimBrush), lensShape)
+            .border(BorderStroke(1.1.dp + (0.35.dp * liftAmount), rimBrush), lensShape)
     ) {
         // Single-pass optical caustics, smooth elliptical glass domes & specular meniscus highlights
         Canvas(

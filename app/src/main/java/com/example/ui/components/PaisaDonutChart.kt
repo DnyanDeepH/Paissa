@@ -1,8 +1,16 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,7 +56,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,12 +88,19 @@ fun PaisaDonutChart(
     var selectedIndex by remember(categorySpendings) { mutableStateOf<Int?>(null) }
     var chartStyle by remember { mutableStateOf(ChartStyle.DONUT) }
     val animatedProgress = remember { Animatable(0f) }
+    val haptic = LocalHapticFeedback.current
+    val animTotalExpense = rememberAnimatedDouble(totalExpense)
+    val selectedStrokeBoost by animateFloatAsState(
+        targetValue = if (selectedIndex != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 360f),
+        label = "donut_selected_boost"
+    )
 
     LaunchedEffect(categorySpendings, chartStyle) {
         animatedProgress.snapTo(0f)
         animatedProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+            animationSpec = spring(dampingRatio = 0.80f, stiffness = 170f)
         )
     }
 
@@ -103,62 +120,31 @@ fun PaisaDonutChart(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Sleek 2-Way Chart Mode Toggle (Donut | Bars)
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = trackBg,
-            border = BorderStroke(1.dp, subtleBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 14.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ChartStyle.entries.forEach { style ->
-                    val isSelectedStyle = chartStyle == style
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (isSelectedStyle) Color(0xFF283548) else Color.Transparent,
-                        border = if (isSelectedStyle) {
-                            BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
-                        } else {
-                            null
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable { chartStyle = style }
-                            .testTag(style.tag)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = style.icon,
-                                contentDescription = style.label,
-                                tint = if (isSelectedStyle) Color.White else mutedText,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = style.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isSelectedStyle) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelectedStyle) Color.White else mutedText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+        // Apple-style Sliding Liquid Glass 2-Way Chart Mode Switcher (Donut | Bars)
+        val styleItems = remember {
+            ChartStyle.entries.map { style ->
+                LiquidGlassSegmentItem(
+                    label = style.label,
+                    tintColor = Color(0xFF38BDF8),
+                    icon = style.icon,
+                    testTag = style.tag
+                )
             }
         }
+        LiquidGlassSegmentedControl(
+            items = styleItems,
+            selectedIndex = ChartStyle.entries.indexOf(chartStyle).coerceAtLeast(0),
+            onSelect = { idx ->
+                val target = ChartStyle.entries.getOrNull(idx) ?: ChartStyle.DONUT
+                if (target != chartStyle) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    chartStyle = target
+                }
+            },
+            height = 42.dp,
+            cornerRadius = 14.dp,
+            modifier = Modifier.padding(bottom = 14.dp)
+        )
 
         // Chart Stage Container
         Surface(
@@ -169,7 +155,15 @@ fun PaisaDonutChart(
                 .fillMaxWidth()
                 .height(232.dp)
         ) {
-            when (chartStyle) {
+            AnimatedContent(
+                targetState = chartStyle,
+                transitionSpec = {
+                    (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.96f, animationSpec = tween(150)))
+                },
+                label = "chart_style_transition"
+            ) { currentStyle ->
+            when (currentStyle) {
                 ChartStyle.DONUT -> {
                     Box(
                         modifier = Modifier
@@ -193,7 +187,10 @@ fun PaisaDonutChart(
 
                                             if (dist < innerR) {
                                                 // Tapping center resets selection
-                                                selectedIndex = null
+                                                if (selectedIndex != null) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    selectedIndex = null
+                                                }
                                             } else {
                                                 var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                                                 if (deg < 0f) deg += 360f
@@ -209,16 +206,17 @@ fun PaisaDonutChart(
                                                     }
                                                     cumulative += sweep
                                                 }
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 selectedIndex = if (selectedIndex == tapped) null else tapped
                                             }
                                         }
                                     }
                                 }
                         ) {
-                            val progress = animatedProgress.value
+                            val progress = animatedProgress.value.coerceIn(0f, 1.02f)
                             val baseStroke = 22.dp.toPx()
-                            val selectedStroke = 27.dp.toPx()
-                            val inset = selectedStroke / 2f + 4.dp.toPx()
+                            val selectedStroke = (22f + 5.5f * selectedStrokeBoost).dp.toPx()
+                            val inset = 28.dp.toPx() / 2f + 4.dp.toPx()
                             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
                             val arcTopLeft = Offset(inset, inset)
 
@@ -382,8 +380,11 @@ fun PaisaDonutChart(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$currencySymbol${currencyFormatter.format(totalExpense)}",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                                    text = "$currencySymbol${currencyFormatter.format(animTotalExpense)}",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = 21.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White,
                                     maxLines = 1
@@ -470,6 +471,7 @@ fun PaisaDonutChart(
                                             .fillMaxHeight()
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 selectedIndex = if (selectedIndex == idx) null else idx
                                             },
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -519,6 +521,7 @@ fun PaisaDonutChart(
                         }
                     }
                 }
+            }
             }
         }
 
@@ -583,6 +586,7 @@ fun PaisaDonutChart(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedIndex = if (selectedIndex == index) null else index
                             }
                             .testTag("chart_legend_${item.categoryName.replace(" ", "_").lowercase()}")

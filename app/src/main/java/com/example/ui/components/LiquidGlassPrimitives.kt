@@ -283,6 +283,7 @@ fun LiquidGlassIconPill(
     shape: Shape = CircleShape,
     content: @Composable () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -332,7 +333,10 @@ fun LiquidGlassIconPill(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
-                onClick = onClick
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
     ) {
         Canvas(
@@ -394,6 +398,7 @@ fun LiquidGlassFilterChip(
     idleBgColor: Color = Color(0xFF131923),
     content: @Composable RowScope.() -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -450,7 +455,10 @@ fun LiquidGlassFilterChip(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Tab,
-                onClick = onClick
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
     ) {
         if (glassAlpha > 0.01f) {
@@ -722,6 +730,7 @@ fun LiquidGlassSegmentedControl(
                                     currentOnSelect(finalIdx)
                                 }
                             } else if (downIdx != currentSelected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 currentOnSelect(downIdx)
                             }
                         }

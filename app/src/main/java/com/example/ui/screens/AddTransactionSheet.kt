@@ -47,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -90,6 +92,7 @@ fun AddTransactionSheet(
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptic = LocalHapticFeedback.current
 
     val selectableTypes = remember {
         listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.LENT)
@@ -218,6 +221,24 @@ fun AddTransactionSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = sheetBg,
+        scrimColor = Color.Black.copy(alpha = 0.62f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.28f))
+                )
+            }
+        },
         modifier = Modifier.testTag("add_transaction_bottom_sheet")
     ) {
         Column(
@@ -529,7 +550,10 @@ fun AddTransactionSheet(
                             ),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { selectedCategory = cat.name }
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedCategory = cat.name
+                                }
                                 .testTag("cat_chip_${cat.name.replace(" ", "_").lowercase()}")
                         ) {
                             Row(
@@ -591,6 +615,7 @@ fun AddTransactionSheet(
             FrostedGlassButton(
                 onClick = {
                     if (isValid) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSave(
                             editingTransaction?.id ?: 0L,
                             selectedAccountId,

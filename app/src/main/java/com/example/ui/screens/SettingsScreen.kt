@@ -53,8 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,6 +79,7 @@ import com.example.reminder.DailyReminderScheduler
 import com.example.security.AppLockConfig
 import com.example.settings.PaisaPreferencesManager
 import com.example.ui.components.FrostedGlassButton
+import com.example.ui.components.IosSpringSwitch
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.viewmodel.PaisaUiState
@@ -221,14 +220,6 @@ fun SettingsScreen(
     val purpleAccent = Color(0xFFA855F7)
     val slateAccent = Color(0xFF64748B)
 
-    val switchColors = SwitchDefaults.colors(
-        checkedThumbColor = Color.White,
-        checkedTrackColor = actionBlue,
-        uncheckedThumbColor = mutedText,
-        uncheckedTrackColor = innerBg,
-        uncheckedBorderColor = subtleBorder
-    )
-
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -362,7 +353,7 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
+                    IosSpringSwitch(
                         checked = settings.dailyReminderEnabled,
                         onCheckedChange = { enable ->
                             if (!enable) {
@@ -380,7 +371,6 @@ fun SettingsScreen(
                                 ).show()
                             }
                         },
-                        colors = switchColors,
                         modifier = Modifier.testTag("daily_reminder_switch")
                     )
                 }
@@ -621,11 +611,10 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
+                    IosSpringSwitch(
                         checked = lockConfig.isBiometricEnabled,
                         enabled = lockConfig.isDeviceAuthAvailable,
                         onCheckedChange = { onToggleBiometric(it) },
-                        colors = switchColors,
                         modifier = Modifier.testTag("biometric_lock_switch")
                     )
                 }
@@ -726,10 +715,9 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
+                    IosSpringSwitch(
                         checked = settings.hideBalances,
                         onCheckedChange = onSetHideBalances,
-                        colors = switchColors,
                         modifier = Modifier.testTag("hide_balances_switch")
                     )
                 }

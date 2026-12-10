@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,10 +49,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TransactionType
+import com.example.ui.components.AppleHeroCard
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.LiquidGlassCalendarNavBar
 import com.example.ui.components.PaisaDonutChart
 import com.example.ui.components.PaisaWeeklyBarChart
+import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
 import java.text.NumberFormat
 import java.util.Calendar
@@ -98,10 +102,14 @@ fun AnalyticsScreen(
     val expenseHighlight = Color(0xFFFF8A80)
     val skyAccent = Color(0xFF38BDF8)
 
-    // Real derived financial metrics from uiState
+    // Real derived financial metrics from uiState + smooth rolling counters
     val income = uiState.monthlyTotalIncome
     val expense = uiState.monthlyTotalExpense
     val netFlow = uiState.monthlyNetSavings
+
+    val animIncome = rememberAnimatedDouble(income)
+    val animExpense = rememberAnimatedDouble(expense)
+    val animNetFlow = rememberAnimatedDouble(netFlow)
 
     val savingsRatePct = remember(income, expense) {
         if (income > 0.0) (((income - expense) / income) * 100.0).toInt() else null
@@ -155,134 +163,142 @@ fun AnalyticsScreen(
             )
         }
 
-        // 2. Executive Cash Flow Summary Card
+        // 2. Apple Card-Style Executive Cash Flow Summary Card
         item {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, subtleBorder),
-                modifier = Modifier.fillMaxWidth()
+            val cashFlowAmbient = when {
+                netFlow > 0.0 -> incomeGreen
+                netFlow < 0.0 -> expenseRed
+                else -> skyAccent
+            }
+            AppleHeroCard(
+                ambientColor = cashFlowAmbient,
+                cardBg = cardBg
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Text(
+                        text = "Cash Flow Summary",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+
+                    val badgeBg = when {
+                        savingsRatePct == null && expense > 0.0 -> expenseRed.copy(alpha = 0.16f)
+                        savingsRatePct == null -> innerBg
+                        savingsRatePct >= 0 -> incomeGreen.copy(alpha = 0.16f)
+                        else -> expenseRed.copy(alpha = 0.16f)
+                    }
+                    val badgeTextColor = when {
+                        savingsRatePct == null && expense > 0.0 -> expenseHighlight
+                        savingsRatePct == null -> mutedText
+                        savingsRatePct >= 0 -> incomeHighlight
+                        else -> expenseHighlight
+                    }
+                    val badgeLabel = when {
+                        savingsRatePct == null && expense > 0.0 -> "No income"
+                        savingsRatePct == null -> "No activity"
+                        savingsRatePct >= 0 -> "$savingsRatePct% saved"
+                        else -> "${abs(savingsRatePct)}% over"
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = badgeBg
                     ) {
                         Text(
-                            text = "Cash Flow Summary",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = badgeLabel,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-
-                        val badgeBg = when {
-                            savingsRatePct == null && expense > 0.0 -> expenseRed.copy(alpha = 0.16f)
-                            savingsRatePct == null -> innerBg
-                            savingsRatePct >= 0 -> incomeGreen.copy(alpha = 0.16f)
-                            else -> expenseRed.copy(alpha = 0.16f)
-                        }
-                        val badgeTextColor = when {
-                            savingsRatePct == null && expense > 0.0 -> expenseHighlight
-                            savingsRatePct == null -> mutedText
-                            savingsRatePct >= 0 -> incomeHighlight
-                            else -> expenseHighlight
-                        }
-                        val badgeLabel = when {
-                            savingsRatePct == null && expense > 0.0 -> "No income"
-                            savingsRatePct == null -> "No activity"
-                            savingsRatePct >= 0 -> "$savingsRatePct% saved"
-                            else -> "${abs(savingsRatePct)}% over"
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = badgeBg
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeTextColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // 3-Column KPI Strip: Income | Expense | Net Flow
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CashFlowKpiColumn(
-                            label = "Income",
-                            value = "${uiState.currencySymbol}${currencyFormatter.format(income)}",
-                            dotColor = incomeGreen,
-                            valueColor = Color.White,
-                            modifier = Modifier.weight(1f)
-                        )
-                        CashFlowKpiColumn(
-                            label = "Expense",
-                            value = "${uiState.currencySymbol}${currencyFormatter.format(expense)}",
-                            dotColor = expenseRed,
-                            valueColor = Color.White,
-                            modifier = Modifier.weight(1f)
-                        )
-                        val netPrefix = if (netFlow < 0) "-" else if (netFlow > 0) "+" else ""
-                        CashFlowKpiColumn(
-                            label = "Net",
-                            value = "$netPrefix${uiState.currencySymbol}${currencyFormatter.format(abs(netFlow))}",
-                            dotColor = if (netFlow >= 0) skyAccent else expenseRed,
-                            valueColor = when {
-                                netFlow > 0 -> incomeHighlight
-                                netFlow < 0 -> expenseHighlight
-                                else -> Color.White
-                            },
-                            modifier = Modifier.weight(1f)
+                            color = badgeTextColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                    // Income vs Expense Ratio Bar
-                    val totalVolume = income + expense
-                    val incomeRatio = if (totalVolume > 0.0) (income / totalVolume).toFloat().coerceIn(0f, 1f) else 0f
-                    val expenseRatio = if (totalVolume > 0.0) (expense / totalVolume).toFloat().coerceIn(0f, 1f) else 0f
+                // 3-Column KPI Strip: Income | Expense | Net Flow (Animated Rolling Counters)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CashFlowKpiColumn(
+                        label = "Income",
+                        value = "${uiState.currencySymbol}${currencyFormatter.format(animIncome)}",
+                        dotColor = incomeGreen,
+                        valueColor = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CashFlowKpiColumn(
+                        label = "Expense",
+                        value = "${uiState.currencySymbol}${currencyFormatter.format(animExpense)}",
+                        dotColor = expenseRed,
+                        valueColor = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val netPrefix = if (animNetFlow < 0) "-" else if (animNetFlow > 0) "+" else ""
+                    CashFlowKpiColumn(
+                        label = "Net",
+                        value = "$netPrefix${uiState.currencySymbol}${currencyFormatter.format(abs(animNetFlow))}",
+                        dotColor = if (netFlow >= 0) skyAccent else expenseRed,
+                        valueColor = when {
+                            netFlow > 0 -> incomeHighlight
+                            netFlow < 0 -> expenseHighlight
+                            else -> Color.White
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(innerBg)
-                    ) {
-                        if (totalVolume > 0.0) {
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                if (incomeRatio > 0f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(incomeRatio.coerceAtLeast(0.02f))
-                                            .fillMaxHeight()
-                                            .background(incomeGreen)
-                                    )
-                                }
-                                if (incomeRatio > 0f && expenseRatio > 0f) {
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                }
-                                if (expenseRatio > 0f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(expenseRatio.coerceAtLeast(0.02f))
-                                            .fillMaxHeight()
-                                            .background(expenseRed)
-                                    )
-                                }
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Smoothly Animated Income vs Expense Ratio Bar
+                val totalVolume = income + expense
+                val targetIncomeRatio = if (totalVolume > 0.0) (income / totalVolume).toFloat().coerceIn(0f, 1f) else 0f
+                val targetExpenseRatio = if (totalVolume > 0.0) (expense / totalVolume).toFloat().coerceIn(0f, 1f) else 0f
+
+                val animIncomeRatio by animateFloatAsState(
+                    targetValue = targetIncomeRatio,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                    label = "cashflow_income_ratio"
+                )
+                val animExpenseRatio by animateFloatAsState(
+                    targetValue = targetExpenseRatio,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                    label = "cashflow_expense_ratio"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(innerBg)
+                ) {
+                    if (animIncomeRatio > 0.005f || animExpenseRatio > 0.005f) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (animIncomeRatio > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(animIncomeRatio.coerceAtLeast(0.02f))
+                                        .fillMaxHeight()
+                                        .background(incomeGreen)
+                                )
+                            }
+                            if (animIncomeRatio > 0.005f && animExpenseRatio > 0.005f) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                            }
+                            if (animExpenseRatio > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(animExpenseRatio.coerceAtLeast(0.02f))
+                                        .fillMaxHeight()
+                                        .background(expenseRed)
+                                )
                             }
                         }
                     }

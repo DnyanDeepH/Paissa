@@ -1,7 +1,14 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -254,9 +261,21 @@ fun PaisaApp(
             }
         }
     ) { innerPadding ->
-        Crossfade(
+        AnimatedContent(
             targetState = uiState.currentTab,
-            label = "tab_crossfade",
+            transitionSpec = {
+                (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        initialScale = 0.972f,
+                        animationSpec = tween(230, easing = FastOutSlowInEasing)
+                    )) togetherWith
+                    (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                        scaleOut(
+                            targetScale = 0.988f,
+                            animationSpec = tween(140, easing = FastOutSlowInEasing)
+                        ))
+            },
+            label = "tab_depth_transition",
             modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
         ) { tab ->
             when (tab) {

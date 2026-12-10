@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +75,7 @@ fun FloatingCalendarDialog(
         Calendar.getInstance().apply { timeInMillis = initialTimeMillis }
     }
     val todayCal = remember { Calendar.getInstance() }
+    val haptic = LocalHapticFeedback.current
 
     var displayedYear by remember { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(initialCal.get(Calendar.MONTH)) }
@@ -518,6 +521,7 @@ fun FloatingCalendarDialog(
                                                         .aspectRatio(1f)
                                                         .clip(CircleShape)
                                                         .clickable {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             selectedDay = dayNum
                                                             onDateSelected(displayedYear, displayedMonth, dayNum, true)
                                                         }

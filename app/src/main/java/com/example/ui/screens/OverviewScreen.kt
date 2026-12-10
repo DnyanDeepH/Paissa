@@ -53,6 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,11 +62,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.TransactionEntity
+import com.example.ui.components.AppleHeroCard
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassCalendarNavBar
 import com.example.ui.components.LiquidGlassFilterChip
+import com.example.ui.components.PrivacyRevealText
+import com.example.ui.components.SwipeToDeleteContainer
 import com.example.ui.components.TransactionItemCard
+import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
 import java.text.NumberFormat
 import java.util.Locale
@@ -89,6 +95,7 @@ fun OverviewScreen(
     onExportPdf: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     val currencyFormatter = remember {
         NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
             maximumFractionDigits = 2
@@ -99,6 +106,12 @@ fun OverviewScreen(
     val accountsRaw = remember(uiState.accounts) {
         uiState.accounts.map { it.account }
     }
+
+    // Smooth Apple Card rolling balance counters (full Double precision)
+    val animTotalNetWorth = rememberAnimatedDouble(uiState.totalNetWorth)
+    val animMonthlyIncome = rememberAnimatedDouble(uiState.monthlyTotalIncome)
+    val animMonthlyExpense = rememberAnimatedDouble(uiState.monthlyTotalExpense)
+    val animMonthlyNet = rememberAnimatedDouble(uiState.monthlyNetSavings)
 
     var showCalendarDialog by remember { mutableStateOf(false) }
 
@@ -154,9 +167,15 @@ fun OverviewScreen(
             )
         }
 
-        // 2. Executive Total Balance & Cashflow Card
+        // 2. Apple Card-Style Executive Total Balance & Cashflow Hero Card
         item {
             val netSavings = uiState.monthlyNetSavings
+            val heroAmbientColor = when {
+                uiState.hideBalances -> skyAccent
+                netSavings > 0.0 -> incomeGreen
+                netSavings < 0.0 -> expenseRed
+                else -> skyAccent
+            }
             val netBadgeBg = when {
                 netSavings > 0.0 -> incomeGreen.copy(alpha = 0.16f)
                 netSavings < 0.0 -> expenseRed.copy(alpha = 0.16f)
@@ -167,115 +186,104 @@ fun OverviewScreen(
                 netSavings < 0.0 -> expenseHighlight
                 else -> mutedText
             }
-            val netBadgeText = when {
-                uiState.hideBalances -> "Hidden"
-                netSavings > 0.0 -> "+${uiState.currencySymbol}${currencyFormatter.format(netSavings)} net"
-                netSavings < 0.0 -> "-${uiState.currencySymbol}${currencyFormatter.format(abs(netSavings))} net"
+            val netBadgeVisibleText = when {
+                animMonthlyNet > 0.0 -> "+${uiState.currencySymbol}${currencyFormatter.format(animMonthlyNet)} net"
+                animMonthlyNet < 0.0 -> "-${uiState.currencySymbol}${currencyFormatter.format(abs(animMonthlyNet))} net"
                 else -> "Net ${uiState.currencySymbol}0"
             }
 
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, subtleBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("net_worth_card")
+            AppleHeroCard(
+                ambientColor = heroAmbientColor,
+                cardBg = cardBg,
+                modifier = Modifier.testTag("net_worth_card")
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Total Balance",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = mutedText,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                IconButton(
-                                    onClick = onToggleHideBalances,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .testTag("toggle_hide_balances_btn")
-                                ) {
-                                    Icon(
-                                        imageVector = if (uiState.hideBalances) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (uiState.hideBalances) "Show Balances" else "Hide Balances",
-                                        tint = mutedText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (uiState.hideBalances) {
-                                    "${uiState.currencySymbol} •••••"
-                                } else {
-                                    "${uiState.currencySymbol} ${currencyFormatter.format(uiState.totalNetWorth)}"
+                                text = "Total Balance",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = mutedText,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleHideBalances()
                                 },
-                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .testTag("toggle_hide_balances_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.hideBalances) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (uiState.hideBalances) "Show Balances" else "Hide Balances",
+                                    tint = mutedText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = netBadgeBg
-                        ) {
-                            Text(
-                                text = netBadgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = netBadgeColor,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        PrivacyRevealText(
+                            visibleText = "${uiState.currencySymbol} ${currencyFormatter.format(animTotalNetWorth)}",
+                            hiddenText = "${uiState.currencySymbol} •••••",
+                            isHidden = uiState.hideBalances,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Income & Expense Side-by-Side KPI Tiles
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = netBadgeBg
                     ) {
-                        OverviewCashflowTile(
-                            label = "Income",
-                            amount = if (uiState.hideBalances) {
-                                "${uiState.currencySymbol} ••••"
-                            } else {
-                                "+${uiState.currencySymbol}${currencyFormatter.format(uiState.monthlyTotalIncome)}"
-                            },
-                            icon = Icons.Default.ArrowDownward,
-                            accentColor = incomeGreen,
-                            highlightColor = incomeHighlight,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OverviewCashflowTile(
-                            label = "Expense",
-                            amount = if (uiState.hideBalances) {
-                                "${uiState.currencySymbol} ••••"
-                            } else {
-                                "-${uiState.currencySymbol}${currencyFormatter.format(uiState.monthlyTotalExpense)}"
-                            },
-                            icon = Icons.Default.ArrowUpward,
-                            accentColor = expenseRed,
-                            highlightColor = expenseHighlight,
-                            modifier = Modifier.weight(1f)
+                        PrivacyRevealText(
+                            visibleText = netBadgeVisibleText,
+                            hiddenText = "Hidden",
+                            isHidden = uiState.hideBalances,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = netBadgeColor,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Income & Expense Side-by-Side KPI Tiles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OverviewCashflowTile(
+                        label = "Income",
+                        visibleAmount = "+${uiState.currencySymbol}${currencyFormatter.format(animMonthlyIncome)}",
+                        hiddenAmount = "${uiState.currencySymbol} ••••",
+                        isHidden = uiState.hideBalances,
+                        icon = Icons.Default.ArrowDownward,
+                        accentColor = incomeGreen,
+                        highlightColor = incomeHighlight,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OverviewCashflowTile(
+                        label = "Expense",
+                        visibleAmount = "-${uiState.currencySymbol}${currencyFormatter.format(animMonthlyExpense)}",
+                        hiddenAmount = "${uiState.currencySymbol} ••••",
+                        isHidden = uiState.hideBalances,
+                        icon = Icons.Default.ArrowUpward,
+                        accentColor = expenseRed,
+                        highlightColor = expenseHighlight,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -624,14 +632,19 @@ fun OverviewScreen(
                 items = uiState.filteredTransactions,
                 key = { it.id }
             ) { tx ->
-                TransactionItemCard(
-                    transaction = tx,
-                    accounts = accountsRaw,
-                    currencySymbol = uiState.currencySymbol,
-                    onClick = { onTransactionClick(tx) },
-                    onDelete = { onDeleteTransaction(tx) },
-                    onToggleSettled = { onToggleSettled(tx) }
-                )
+                SwipeToDeleteContainer(
+                    onRequestDelete = { onDeleteTransaction(tx) }
+                ) {
+                    TransactionItemCard(
+                        transaction = tx,
+                        accounts = accountsRaw,
+                        currencySymbol = uiState.currencySymbol,
+                        onClick = { onTransactionClick(tx) },
+                        onDelete = { onDeleteTransaction(tx) },
+                        onToggleSettled = { onToggleSettled(tx) },
+                        showDeleteButton = false
+                    )
+                }
             }
         }
     }
@@ -640,7 +653,9 @@ fun OverviewScreen(
 @Composable
 private fun OverviewCashflowTile(
     label: String,
-    amount: String,
+    visibleAmount: String,
+    hiddenAmount: String,
+    isHidden: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     accentColor: Color,
     highlightColor: Color,
@@ -681,8 +696,10 @@ private fun OverviewCashflowTile(
                     maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = amount,
+                PrivacyRevealText(
+                    visibleText = visibleAmount,
+                    hiddenText = hiddenAmount,
+                    isHidden = isHidden,
                     style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
                     fontWeight = FontWeight.Bold,
                     color = highlightColor,

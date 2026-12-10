@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,6 +63,9 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.FrostedGlassIconButton
 import com.example.ui.components.LiquidGlassActionPill
+import com.example.ui.components.LiquidGlassSegmentItem
+import com.example.ui.components.LiquidGlassSegmentedControl
+import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.ui.viewmodel.PersonWithDebts
 import java.text.NumberFormat
@@ -335,8 +340,11 @@ fun PeopleScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${uiState.currencySymbol} ${currencyFormatter.format(uiState.totalLentPending)}",
-                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
+                                text = "${uiState.currencySymbol} ${currencyFormatter.format(rememberAnimatedDouble(uiState.totalLentPending))}",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = 30.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -454,36 +462,42 @@ fun PeopleScreen(
             }
         }
 
-        // 3. Filter Pills (All | Pending | Settled) when records exist
+        // 3. Sliding Apple-Style Liquid Glass Filter Track (All | Pending | Settled)
         if (uiState.peopleList.isNotEmpty()) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PeopleFilter.entries.forEach { filter ->
-                        val isSelected = activeFilter == filter
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) Color(0xFF283548) else cardBg,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isSelected) Color.White.copy(alpha = 0.22f) else subtleBorder
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { activeFilter = filter }
-                        ) {
-                            Text(
-                                text = filter.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else mutedText,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
+                val filterHaptic = LocalHapticFeedback.current
+                val filterItems = remember {
+                    listOf(
+                        LiquidGlassSegmentItem(
+                            label = PeopleFilter.ALL.label,
+                            tintColor = Color(0xFF38BDF8),
+                            testTag = "people_filter_all"
+                        ),
+                        LiquidGlassSegmentItem(
+                            label = PeopleFilter.PENDING.label,
+                            tintColor = Color(0xFFFF6D00),
+                            testTag = "people_filter_pending"
+                        ),
+                        LiquidGlassSegmentItem(
+                            label = PeopleFilter.SETTLED.label,
+                            tintColor = Color(0xFF00C853),
+                            testTag = "people_filter_settled"
+                        )
+                    )
                 }
+                LiquidGlassSegmentedControl(
+                    items = filterItems,
+                    selectedIndex = PeopleFilter.entries.indexOf(activeFilter).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val next = PeopleFilter.entries.getOrNull(idx) ?: PeopleFilter.ALL
+                        if (next != activeFilter) {
+                            filterHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeFilter = next
+                        }
+                    },
+                    height = 42.dp,
+                    cornerRadius = 15.dp
+                )
             }
         }
 

@@ -1,8 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,6 +34,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,21 +49,20 @@ fun PaisaWeeklyBarChart(
     currencySymbol: String = "₹",
     modifier: Modifier = Modifier
 ) {
-    val animatedProgress = remember { Animatable(0f) }
+    val haptic = LocalHapticFeedback.current
     var selectedDayIndex by remember(trends) { mutableStateOf<Int?>(null) }
+    var isEntered by remember { mutableStateOf(false) }
 
-    LaunchedEffect(trends) {
-        animatedProgress.snapTo(0f)
-        animatedProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
-        )
+    LaunchedEffect(Unit) {
+        isEntered = true
     }
 
     val weekTotal = remember(trends) { trends.sumOf { it.amount } }
+    val animWeekTotal = rememberAnimatedDouble(weekTotal)
     val dailyAvg = remember(trends) {
         if (trends.isEmpty()) 0.0 else weekTotal / trends.size
     }
+    val animDailyAvg = rememberAnimatedDouble(dailyAvg)
     val maxAmount = remember(trends) {
         val max = trends.maxOfOrNull { it.amount } ?: 0.0
         if (max <= 0.0) 1000.0 else max
@@ -110,8 +110,8 @@ fun PaisaWeeklyBarChart(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Avg $currencySymbol${currencyFormatter.format(dailyAvg)}/day",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Avg $currencySymbol${currencyFormatter.format(animDailyAvg)}/day",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = mutedText
                     )
                 }
@@ -128,9 +128,9 @@ fun PaisaWeeklyBarChart(
                         text = if (selectedDay != null) {
                             "${selectedDay.dayLabel}: $currencySymbol${currencyFormatter.format(selectedDay.amount)}"
                         } else {
-                            "$currencySymbol${currencyFormatter.format(weekTotal)} total"
+                            "$currencySymbol${currencyFormatter.format(animWeekTotal)} total"
                         },
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = if (selectedDay != null) skyAccent else Color.White,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -180,7 +180,19 @@ fun PaisaWeeklyBarChart(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         trends.forEachIndexed { index, day ->
-                            val barFraction = if (maxAmount > 0) (day.amount / maxAmount).toFloat() else 0f
+                            val targetFraction = if (isEntered && maxAmount > 0 && day.amount > 0) {
+                                (day.amount / maxAmount).toFloat().coerceIn(0.07f, 1f)
+                            } else {
+                                0f
+                            }
+                            val animatedFraction by animateFloatAsState(
+                                targetValue = targetFraction,
+                                animationSpec = spring(
+                                    dampingRatio = 0.72f,
+                                    stiffness = 240f
+                                ),
+                                label = "weekly_bar_$index"
+                            )
                             val isToday = day.isToday
                             val isSelected = selectedDayIndex == index
                             val isHighlighted = isSelected || (selectedDayIndex == null && isToday)
@@ -190,6 +202,7 @@ fun PaisaWeeklyBarChart(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         selectedDayIndex = if (selectedDayIndex == index) null else index
                                     }
                                     .padding(vertical = 2.dp),
@@ -238,10 +251,9 @@ fun PaisaWeeklyBarChart(
                                             .background(trackBg.copy(alpha = 0.55f))
                                     )
 
-                                    // Filled bar or subtle baseline tick for ₹0 days
-                                    if (day.amount > 0) {
-                                        val effectiveHeight = (86f * barFraction * animatedProgress.value)
-                                            .coerceAtLeast(6f)
+                                    // Smoothly morphed bar or subtle baseline tick for ₹0 days
+                                    if (animatedFraction > 0.01f) {
+                                        val effectiveHeight = (86f * animatedFraction).coerceAtLeast(4f)
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
