@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,8 +16,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,28 +41,43 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.launch
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.CategoryItem
@@ -63,6 +87,7 @@ import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
+import com.example.util.MathExpressionEvaluator
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -108,13 +133,18 @@ fun AddTransactionSheet(
         mutableStateOf(initial)
     }
 
-    var amountText by remember {
-        mutableStateOf(
-            if (editingTransaction != null) {
-                if (editingTransaction.amount % 1.0 == 0.0) editingTransaction.amount.toLong().toString()
-                else editingTransaction.amount.toString()
-            } else ""
-        )
+    var amountFieldValue by remember {
+        val initialText = if (editingTransaction != null) {
+            MathExpressionEvaluator.formatEditableNumber(editingTransaction.amount)
+        } else ""
+        mutableStateOf(TextFieldValue(text = initialText, selection = TextRange(initialText.length)))
+    }
+    val rawAmountText = amountFieldValue.text
+    val hasMathExpression = remember(rawAmountText) {
+        MathExpressionEvaluator.hasMathOperator(rawAmountText)
+    }
+    val evaluatedAmount = remember(rawAmountText) {
+        MathExpressionEvaluator.evaluate(rawAmountText)
     }
 
     val availableCategories = remember(selectedType, expenseCategories, incomeCategories) {
@@ -220,6 +250,7 @@ fun AddTransactionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         containerColor = sheetBg,
         scrimColor = Color.Black.copy(alpha = 0.62f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -241,6 +272,44 @@ fun AddTransactionSheet(
         },
         modifier = Modifier.testTag("add_transaction_bottom_sheet")
     ) {
+        val sheetView = LocalView.current
+        val density = LocalDensity.current
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val coroutineScope = rememberCoroutineScope()
+        val imeBottomPx by rememberUpdatedState(WindowInsets.ime.getBottom(density))
+        val currentOnDismiss by rememberUpdatedState(onDismiss)
+
+        // Intercept Back inside the sheet's own Dialog window:
+        // If the soft keyboard is visible, dismiss ONLY the keyboard & clear focus.
+        // Only dismiss the New Entry sheet when the keyboard is already closed.
+        DisposableEffect(sheetView) {
+            val backDispatcher = sheetView.findViewTreeOnBackPressedDispatcherOwner()?.onBackPressedDispatcher
+            val callback = object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val rootInsetsImeVisible = ViewCompat.getRootWindowInsets(sheetView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    val isKeyboardOpen = rootInsetsImeVisible || imeBottomPx > 0
+                    if (isKeyboardOpen) {
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    } else {
+                        coroutineScope.launch {
+                            sheetState.hide()
+                        }.invokeOnCompletion {
+                            if (!sheetState.isVisible) {
+                                currentOnDismiss()
+                            }
+                        }
+                    }
+                }
+            }
+            backDispatcher?.addCallback(callback)
+            onDispose {
+                callback.remove()
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -323,14 +392,23 @@ fun AddTransactionSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Directly Typeable Amount Window with always-visible currency symbol
+            // Directly Typeable Amount Window with Inline Quick Calculator support
             OutlinedTextField(
-                value = amountText,
-                onValueChange = { input ->
-                    val filtered = input.filter { it.isDigit() || it == '.' }
-                    if (filtered.count { it == '.' } <= 1) {
-                        amountText = filtered
+                value = amountFieldValue,
+                onValueChange = { incoming ->
+                    val sanitized = MathExpressionEvaluator.sanitizeInput(incoming.text)
+                    val safeSelection = if (sanitized == incoming.text) {
+                        incoming.selection
+                    } else {
+                        TextRange(
+                            start = incoming.selection.start.coerceIn(0, sanitized.length),
+                            end = incoming.selection.end.coerceIn(0, sanitized.length)
+                        )
                     }
+                    amountFieldValue = incoming.copy(
+                        text = sanitized,
+                        selection = safeSelection
+                    )
                 },
                 label = {
                     Text(
@@ -358,7 +436,23 @@ fun AddTransactionSheet(
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 ),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (hasMathExpression && evaluatedAmount != null && evaluatedAmount > 0.0) {
+                            val resolved = MathExpressionEvaluator.formatEditableNumber(evaluatedAmount)
+                            amountFieldValue = TextFieldValue(
+                                text = resolved,
+                                selection = TextRange(resolved.length)
+                            )
+                        }
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    }
+                ),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -376,6 +470,137 @@ fun AddTransactionSheet(
                     .fillMaxWidth()
                     .testTag("tx_amount_input")
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Compact Quick Math Operator Strip (+ − × ÷) + Live "= ₹570" Preview Pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tx_quick_math_row"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val canInsertOp = rawAmountText.isNotEmpty()
+                    listOf(
+                        '+' to "+",
+                        '-' to "−",
+                        '×' to "×",
+                        '÷' to "÷"
+                    ).forEach { (opChar, label) ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (canInsertOp) cardBg else cardBg.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (canInsertOp) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.07f)
+                            ),
+                            modifier = Modifier
+                                .width(42.dp)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = canInsertOp) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val updated = MathExpressionEvaluator.appendOperator(rawAmountText, opChar)
+                                    amountFieldValue = TextFieldValue(
+                                        text = updated,
+                                        selection = TextRange(updated.length)
+                                    )
+                                }
+                                .testTag("math_op_${opChar}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (canInsertOp) Color.White else Color(0xFF64748B)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                AnimatedContent(
+                    targetState = Triple(hasMathExpression, evaluatedAmount, rawAmountText.isEmpty()),
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "math_preview_state"
+                ) { (isExpr, result, isEmpty) ->
+                    when {
+                        isExpr && result != null -> {
+                            val isPositive = result > 0.0
+                            val previewText = "= ${MathExpressionEvaluator.formatPreview(result, currencySymbol)}"
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isPositive) activeAccent.copy(alpha = 0.22f) else Color(0xFFFF3D57).copy(alpha = 0.16f),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isPositive) activeHighlight.copy(alpha = 0.65f) else Color(0xFFFF8A80).copy(alpha = 0.50f)
+                                ),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = isPositive) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val resolved = MathExpressionEvaluator.formatEditableNumber(result)
+                                        amountFieldValue = TextFieldValue(
+                                            text = resolved,
+                                            selection = TextRange(resolved.length)
+                                        )
+                                    }
+                                    .testTag("tx_math_preview_pill")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 11.dp)
+                                ) {
+                                    Text(
+                                        text = previewText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPositive) Color.White else Color(0xFFFF8A80),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        isExpr -> {
+                            Text(
+                                text = "= ...",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF64748B),
+                                maxLines = 1
+                            )
+                        }
+                        isEmpty -> {
+                            Text(
+                                text = "Math: 450+120",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF64748B),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "Tap + − × ÷",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF64748B),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -608,7 +833,7 @@ fun AddTransactionSheet(
             Spacer(modifier = Modifier.height(22.dp))
 
             // Save Button
-            val finalAmount = amountText.toDoubleOrNull() ?: 0.0
+            val finalAmount = evaluatedAmount ?: 0.0
             val isValid = finalAmount > 0 && selectedAccountId != 0L &&
                     (selectedType != TransactionType.LENT || personNameText.isNotBlank())
 

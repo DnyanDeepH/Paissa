@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Circular Liquid Glass specular rim -->
+    <item>
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:startColor="#B3FFFFFF"
+                android:centerColor="#38D6EAFF"
+                android:endColor="#85FFFFFF" />
+        </shape>
+    </item>
+    <!-- Translucent obsidian glass body -->
+    <item
+        android:top="1dp"
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp">
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:startColor="#C4202938"
+                android:centerColor="#D40B101A"
+                android:endColor="#C8182231" />
+        </shape>
+    </item>
+    <!-- Top specular glass dome -->
+    <item
+        android:top="1dp"
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp">
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:startColor="#48FFFFFF"
+                android:centerColor="#0DFFFFFF"
+                android:endColor="#00FFFFFF"
+                android:centerY="0.40" />
+        </shape>
+    </item>
+</layer-list>

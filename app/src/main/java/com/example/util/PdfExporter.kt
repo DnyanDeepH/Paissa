@@ -13,6 +13,8 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -1271,7 +1273,7 @@ object PdfExporter {
             )
         } catch (e: Exception) {
             e.printStackTrace()
-            Toast.makeText(context, "Error generating PDF: ${e.message}", Toast.LENGTH_LONG).show()
+            showToastOnMain(context, "Error generating PDF: ${e.message}", Toast.LENGTH_LONG)
             return null
         }
     }
@@ -1512,7 +1514,7 @@ object PdfExporter {
             )
         } catch (e: Exception) {
             e.printStackTrace()
-            Toast.makeText(context, "Error generating person PDF: ${e.message}", Toast.LENGTH_LONG).show()
+            showToastOnMain(context, "Error generating person PDF: ${e.message}", Toast.LENGTH_LONG)
             return null
         }
     }
@@ -1632,7 +1634,7 @@ object PdfExporter {
         when (action) {
             ExportAction.SAVE_TO_DEVICE -> {
                 val locationMsg = if (savedToDownloads) "Saved to Downloads/Paisa: $fileName" else "Saved: $fileName"
-                Toast.makeText(context, locationMsg, Toast.LENGTH_LONG).show()
+                showToastOnMain(context, locationMsg, Toast.LENGTH_LONG)
             }
             ExportAction.SHARE -> {
                 sharePdf(context, result, subject, bodyText)
@@ -1646,18 +1648,20 @@ object PdfExporter {
      * Launch PDF Viewer on the device to inspect the newly saved document
      */
     fun viewPdf(context: Context, result: FileExportResult) {
-        try {
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(result.uri, "application/pdf")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runOnMain {
+            try {
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(result.uri, "application/pdf")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val chooser = Intent.createChooser(viewIntent, "Open PDF Statement").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            } catch (e: Exception) {
+                Toast.makeText(context.applicationContext, "No PDF viewer app found on device", Toast.LENGTH_SHORT).show()
             }
-            val chooser = Intent.createChooser(viewIntent, "Open PDF Statement").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-        } catch (e: Exception) {
-            Toast.makeText(context, "No PDF viewer app found on device", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1670,20 +1674,37 @@ object PdfExporter {
         subject: String = "Paisa Financial Statement",
         bodyText: String = "Financial statement from Paisa."
     ) {
-        try {
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"
-                putExtra(Intent.EXTRA_STREAM, result.uri)
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, bodyText)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runOnMain {
+            try {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, result.uri)
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                    putExtra(Intent.EXTRA_TEXT, bodyText)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(shareIntent, "Share Statement (PDF)").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
+            } catch (e: Exception) {
+                Toast.makeText(context.applicationContext, "Error sharing PDF: ${e.message}", Toast.LENGTH_SHORT).show()
             }
-            val chooser = Intent.createChooser(shareIntent, "Share Statement (PDF)").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
-        } catch (e: Exception) {
-            Toast.makeText(context, "Error sharing PDF: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            Handler(Looper.getMainLooper()).post(block)
+        }
+    }
+
+    private fun showToastOnMain(context: Context, message: String, duration: Int) {
+        val appContext = context.applicationContext
+        runOnMain {
+            Toast.makeText(appContext, message, duration).show()
         }
     }
 }

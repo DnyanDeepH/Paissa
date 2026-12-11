@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +60,8 @@ import com.example.data.model.AccountType
 import com.example.security.AppLockConfig
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassActionPill
+import com.example.ui.components.formatRollingAmount
+import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.AccountWithBalance
 import com.example.ui.viewmodel.PaisaUiState
 import java.text.NumberFormat
@@ -103,6 +107,10 @@ fun AccountsScreen(
     val positiveAccounts = remember(uiState.accounts) {
         uiState.accounts.filter { it.calculatedBalance > 0.0 }
     }
+
+    val animNetWorth = rememberAnimatedDouble(uiState.totalNetWorth)
+    val animTotalAssets = rememberAnimatedDouble(totalAssets)
+    val animTotalLiabilities = rememberAnimatedDouble(totalLiabilities)
 
     var accountPendingDelete by remember { mutableStateOf<AccountWithBalance?>(null) }
 
@@ -150,9 +158,12 @@ fun AccountsScreen(
                                 text = if (uiState.hideBalances) {
                                     "${uiState.currencySymbol} •••••"
                                 } else {
-                                    "${uiState.currencySymbol} ${currencyFormatter.format(uiState.totalNetWorth)}"
+                                    "${uiState.currencySymbol} ${formatRollingAmount(animNetWorth, uiState.totalNetWorth, currencyFormatter)}"
                                 },
-                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp),
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = 32.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -187,7 +198,7 @@ fun AccountsScreen(
                             value = if (uiState.hideBalances) {
                                 "${uiState.currencySymbol} ••••"
                             } else {
-                                "${uiState.currencySymbol}${currencyFormatter.format(totalAssets)}"
+                                "${uiState.currencySymbol}${formatRollingAmount(animTotalAssets, totalAssets, currencyFormatter)}"
                             },
                             dotColor = incomeGreen,
                             valueColor = if (totalAssets > 0.0) incomeHighlight else Color.White,
@@ -198,7 +209,7 @@ fun AccountsScreen(
                             value = if (uiState.hideBalances) {
                                 "${uiState.currencySymbol} ••••"
                             } else {
-                                "${uiState.currencySymbol}${currencyFormatter.format(totalLiabilities)}"
+                                "${uiState.currencySymbol}${formatRollingAmount(animTotalLiabilities, totalLiabilities, currencyFormatter)}"
                             },
                             dotColor = dangerAccent,
                             valueColor = if (totalLiabilities > 0.0) dangerHighlight else Color.White,
@@ -299,6 +310,11 @@ fun AccountsScreen(
                 border = BorderStroke(1.dp, subtleBorder),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateItem(
+                        fadeInSpec = tween(durationMillis = 220),
+                        fadeOutSpec = tween(durationMillis = 180),
+                        placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                    )
                     .clip(RoundedCornerShape(18.dp))
                     .clickable { onEditAccount(acc) }
                     .testTag("account_item_${acc.id}")

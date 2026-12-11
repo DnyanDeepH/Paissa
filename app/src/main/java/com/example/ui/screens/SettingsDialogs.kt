@@ -595,7 +595,7 @@ fun PdfDefaultsDialog(
                 OutlinedTextField(
                     value = holderName,
                     onValueChange = { if (it.length <= 45) holderName = it },
-                    placeholder = { Text("e.g. Deep Holge", color = Color(0xFF64748B)) },
+                    placeholder = { Text("e.g. Deep", color = Color(0xFF64748B)) },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
                     shape = RoundedCornerShape(12.dp),

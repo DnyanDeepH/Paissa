@@ -17,12 +17,17 @@ import com.example.settings.PaisaSettings
 import com.example.util.BackupRestoreSummary
 import com.example.util.DataPortabilityManager
 import com.example.widget.PaisaWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -46,6 +51,7 @@ class PaisaViewModel(
 
     private val _selectedTab = MutableStateFlow(PaisaTab.OVERVIEW)
     private val _searchQuery = MutableStateFlow("")
+    private val _selectedTypeFilter = MutableStateFlow(OverviewTypeFilter.ALL)
     private val _selectedAccountFilterId = MutableStateFlow<Long?>(null)
     private val _selectedCategoryFilter = MutableStateFlow<String?>(null)
 
@@ -62,6 +68,8 @@ class PaisaViewModel(
     private val _showExportPdfDialog = MutableStateFlow(false)
     private val _personForExportPdf = MutableStateFlow<String?>(null)
     private val _showSettingsScreen = MutableStateFlow(false)
+    private val _undoBanner = MutableStateFlow<UndoBannerState?>(null)
+    private var undoDismissJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -97,7 +105,9 @@ class PaisaViewModel(
         _showAddNewPersonDialog,
         _showExportPdfDialog,
         _personForExportPdf,
-        _showSettingsScreen
+        _showSettingsScreen,
+        _selectedTypeFilter,
+        _undoBanner
     ) { params ->
         val bundle = params[0] as CoreLedgerBundle
         val accounts = bundle.accounts
@@ -121,6 +131,8 @@ class PaisaViewModel(
         val showExportDialog = params[15] as Boolean
         val exportPerson = params[16] as String?
         val showSettings = params[17] as Boolean
+        val typeFilter = params[18] as OverviewTypeFilter
+        val undoBanner = params[19] as UndoBannerState?
 
         val year = cal.get(Calendar.YEAR)
         val month = cal.get(Calendar.MONTH) + 1
@@ -215,10 +227,20 @@ class PaisaViewModel(
             )
         }.sortedByDescending { it.totalAmount }
 
-        // Last 7 days spending trends for weekly bar chart
+        // Last 7 days spending trends for weekly bar chart + exact Today's Spend
         val weeklyTrends = mutableListOf<DailySpending>()
         val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
         val todayCal = Calendar.getInstance()
+        val todayStartMillis = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val todayEndMillis = todayStartMillis + 86400000L - 1L
+        val todaySpend = allTx.filter {
+            it.type == TransactionType.EXPENSE.name && it.timestamp in todayStartMillis..todayEndMillis
+        }.sumOf { it.amount }
 
         for (i in 6 downTo 0) {
             val dCal = Calendar.getInstance().apply {
@@ -286,17 +308,46 @@ class PaisaViewModel(
         val totalLentPending = peopleList.sumOf { if (it.netBalance > 0) it.netBalance else 0.0 }
         val unsettledLentCount = peopleList.count { !it.isFullySettled }
 
-        // Filtered transactions for list display
+        // Smart Search + Type & Account filtering for list display (newest first for date grouping)
+        val accountNameById = accounts.associate { it.id to it.name }
+        val normalizedSearch = search.trim()
         val filtered = currentMonthTx.filter { tx ->
             val matchesAccount = accountFilter == null || tx.accountId == accountFilter || tx.toAccountId == accountFilter
             val matchesCategory = categoryFilter == null || tx.category.equals(categoryFilter, ignoreCase = true)
-            val matchesSearch = search.isBlank() ||
-                    tx.category.contains(search, ignoreCase = true) ||
-                    tx.note.contains(search, ignoreCase = true) ||
-                    (tx.personName?.contains(search, ignoreCase = true) == true) ||
-                    tx.amount.toString().contains(search)
-            matchesAccount && matchesCategory && matchesSearch
-        }
+            val matchesType = when (typeFilter) {
+                OverviewTypeFilter.ALL -> true
+                OverviewTypeFilter.EXPENSE -> tx.type == TransactionType.EXPENSE.name
+                OverviewTypeFilter.INCOME -> tx.type == TransactionType.INCOME.name
+                OverviewTypeFilter.PEOPLE -> tx.type == TransactionType.LENT.name
+            }
+            val matchesSearch = if (normalizedSearch.isEmpty()) {
+                true
+            } else {
+                val accName = accountNameById[tx.accountId].orEmpty()
+                val cleanAmount = if (tx.amount % 1.0 == 0.0) tx.amount.toLong().toString() else tx.amount.toString()
+                val typeKeyword = when (tx.type) {
+                    TransactionType.EXPENSE.name -> "expense spent"
+                    TransactionType.INCOME.name -> "income received"
+                    TransactionType.LENT.name -> {
+                        val statusWord = if (tx.isSettled) "settled" else "pending"
+                        if (tx.category.equals("Got from Person", ignoreCase = true)) {
+                            "people got received $statusWord"
+                        } else {
+                            "people gave lent $statusWord"
+                        }
+                    }
+                    else -> "transfer"
+                }
+                tx.category.contains(normalizedSearch, ignoreCase = true) ||
+                        tx.note.contains(normalizedSearch, ignoreCase = true) ||
+                        (tx.personName?.contains(normalizedSearch, ignoreCase = true) == true) ||
+                        accName.contains(normalizedSearch, ignoreCase = true) ||
+                        cleanAmount.contains(normalizedSearch) ||
+                        tx.amount.toString().contains(normalizedSearch) ||
+                        typeKeyword.contains(normalizedSearch, ignoreCase = true)
+            }
+            matchesAccount && matchesCategory && matchesType && matchesSearch
+        }.sortedByDescending { it.timestamp }
 
         val resolvedDefaultAccountId = settings.defaultAccountId
             ?.takeIf { id -> accounts.any { it.id == id } }
@@ -312,6 +363,7 @@ class PaisaViewModel(
             monthlyTotalIncome = monthlyIncome,
             monthlyTotalExpense = monthlyExpense,
             monthlyNetSavings = monthlyNetSavings,
+            todaySpend = todaySpend,
             categorySpendings = categorySpendings,
             weeklyDailyTrends = weeklyTrends,
             selectedMonthYear = monthYearKey,
@@ -320,6 +372,7 @@ class PaisaViewModel(
             isSpecificDayFiltered = isDayFiltered,
             selectedAccountFilterId = accountFilter,
             searchQuery = search,
+            selectedTypeFilter = typeFilter,
             selectedCategoryFilter = categoryFilter,
             currentTab = tab,
             showAddTransactionSheet = showAdd,
@@ -337,6 +390,7 @@ class PaisaViewModel(
             totalLentPending = totalLentPending,
             unsettledLentCount = unsettledLentCount,
             transactionPendingDelete = pendingDelete,
+            undoBanner = undoBanner,
             peopleList = peopleList,
             selectedPersonForRecord = selectedPersonRecord,
             personForAddingMoney = personAddingMoney,
@@ -346,7 +400,7 @@ class PaisaViewModel(
             personForExportPdf = exportPerson,
             showSettingsScreen = showSettings
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = PaisaUiState()
@@ -419,6 +473,10 @@ class PaisaViewModel(
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun setTypeFilter(filter: OverviewTypeFilter) {
+        _selectedTypeFilter.value = filter
     }
 
     fun setAccountFilter(accountId: Long?) {
@@ -505,6 +563,94 @@ class PaisaViewModel(
 
     fun cancelDeleteTransaction() {
         _transactionPendingDelete.value = null
+    }
+
+    private fun formatUndoAmount(amount: Double): String {
+        val formatter = NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
+            maximumFractionDigits = 2
+            minimumFractionDigits = 0
+        }
+        return "${settingsFlow.value.currencySymbol}${formatter.format(amount)}"
+    }
+
+    private fun showUndoBanner(banner: UndoBannerState) {
+        undoDismissJob?.cancel()
+        _undoBanner.value = banner
+        undoDismissJob = viewModelScope.launch {
+            delay(4800L)
+            if (_undoBanner.value?.id == banner.id) {
+                _undoBanner.value = null
+            }
+        }
+    }
+
+    fun deleteTransactionWithUndo(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            repository.deleteTransaction(transaction)
+            notifyWidgets()
+            val label = when (transaction.type) {
+                TransactionType.LENT.name -> transaction.personName?.takeIf { it.isNotBlank() } ?: "Person entry"
+                TransactionType.TRANSFER.name -> "Transfer"
+                else -> transaction.category
+            }
+            showUndoBanner(
+                UndoBannerState(
+                    message = "Deleted $label • ${formatUndoAmount(transaction.amount)}",
+                    actionType = UndoActionType.DELETED,
+                    deletedTransaction = transaction
+                )
+            )
+        }
+    }
+
+    fun duplicateTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            val duplicated = transaction.copy(
+                id = 0L,
+                timestamp = System.currentTimeMillis()
+            )
+            val newId = repository.insertTransaction(duplicated)
+            notifyWidgets()
+            val label = when (transaction.type) {
+                TransactionType.LENT.name -> transaction.personName?.takeIf { it.isNotBlank() } ?: "Person entry"
+                TransactionType.TRANSFER.name -> "Transfer"
+                else -> transaction.category
+            }
+            showUndoBanner(
+                UndoBannerState(
+                    message = "Duplicated $label • ${formatUndoAmount(transaction.amount)}",
+                    actionType = UndoActionType.DUPLICATED,
+                    duplicatedTransactionId = newId
+                )
+            )
+        }
+    }
+
+    fun undoLastAction() {
+        val banner = _undoBanner.value ?: return
+        undoDismissJob?.cancel()
+        _undoBanner.value = null
+        viewModelScope.launch {
+            when (banner.actionType) {
+                UndoActionType.DELETED -> {
+                    banner.deletedTransaction?.let { tx ->
+                        repository.insertTransaction(tx)
+                        notifyWidgets()
+                    }
+                }
+                UndoActionType.DUPLICATED -> {
+                    banner.duplicatedTransactionId?.let { newId ->
+                        repository.deleteTransactionById(newId)
+                        notifyWidgets()
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUndoBanner() {
+        undoDismissJob?.cancel()
+        _undoBanner.value = null
     }
 
     fun toggleTransactionSettled(transaction: TransactionEntity) {

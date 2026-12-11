@@ -1,17 +1,21 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,9 +41,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -73,36 +82,68 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private val RollingNumberEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
 /**
  * Full-precision Double rolling counter animation (Apple Card / Wallet style).
- * Uses a 0..1 progress Animatable so large rupee totals never suffer Float precision drift.
+ * Uses a 0..1 progress Animatable with smooth deceleration so large rupee totals never suffer
+ * Float precision drift and count up/down fluidly whenever entries are added or months change.
  */
 @Composable
 fun rememberAnimatedDouble(
     targetValue: Double,
-    durationMillis: Int = 460
+    durationMillis: Int = 520
 ): Double {
     var fromValue by remember { mutableDoubleStateOf(targetValue) }
     var currentTarget by remember { mutableDoubleStateOf(targetValue) }
     val progress = remember { Animatable(1f) }
 
     LaunchedEffect(targetValue) {
-        if (targetValue != currentTarget) {
+        if (kotlin.math.abs(targetValue - currentTarget) > 0.0001) {
             val currentDisplayed = fromValue + (currentTarget - fromValue) * progress.value.toDouble()
+            val delta = kotlin.math.abs(targetValue - currentDisplayed)
+            val adaptiveDuration = when {
+                delta < 100.0 -> (durationMillis * 0.78f).toInt().coerceAtLeast(320)
+                delta > 50000.0 -> (durationMillis * 1.15f).toInt().coerceAtMost(640)
+                else -> durationMillis
+            }
             fromValue = currentDisplayed
             currentTarget = targetValue
             progress.snapTo(0f)
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = durationMillis,
-                    easing = FastOutSlowInEasing
+                    durationMillis = adaptiveDuration,
+                    easing = RollingNumberEasing
                 )
             )
+        } else {
+            fromValue = targetValue
+            currentTarget = targetValue
+            progress.snapTo(1f)
         }
     }
 
     return fromValue + (currentTarget - fromValue) * progress.value.toDouble()
+}
+
+/**
+ * Formats an animated rolling amount cleanly without jagged fractional flicker when the target
+ * value is a whole number, while preserving paise/cents whenever the target has decimals.
+ */
+fun formatRollingAmount(
+    animatedValue: Double,
+    targetValue: Double,
+    formatter: java.text.NumberFormat
+): String {
+    val hasDecimals = kotlin.math.abs(targetValue % 1.0) > 0.001
+    val displayValue = if (hasDecimals) {
+        animatedValue
+    } else {
+        kotlin.math.round(animatedValue)
+    }
+    val normalized = if (kotlin.math.abs(displayValue) < 0.005) 0.0 else displayValue
+    return formatter.format(normalized)
 }
 
 /**
@@ -430,4 +471,256 @@ fun SwipeToDeleteContainer(
         },
         content = { content() }
     )
+}
+
+/**
+ * Bidirectional Apple-style Swipe Container for transaction cards:
+ * - Swipe Left (EndToStart): Coral-red glass reveal -> instant delete (paired with Undo toast pill)
+ * - Swipe Right (StartToEnd): Sky-blue glass reveal -> smoothly expands inline Edit & Duplicate
+ *   Liquid Glass action strip right underneath the card
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwipeableTransactionContainer(
+    isQuickActionsOpen: Boolean,
+    onToggleQuickActions: (Boolean) -> Unit,
+    onSwipeDelete: () -> Unit,
+    onEditClick: () -> Unit,
+    onDuplicateClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    var didTickLeft by remember { mutableStateOf(false) }
+    var didTickRight by remember { mutableStateOf(false) }
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.EndToStart -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggleQuickActions(false)
+                    onSwipeDelete()
+                }
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleQuickActions(!isQuickActionsOpen)
+                }
+                SwipeToDismissBoxValue.Settled -> Unit
+            }
+            // Spring back cleanly so LazyColumn animateItem handles delete removal & Undo restoration seamlessly
+            false
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.28f }
+    )
+
+    val isSwipingLeft = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+        dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+    val isSwipingRight = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
+        dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+
+    LaunchedEffect(dismissState.targetValue) {
+        when (dismissState.targetValue) {
+            SwipeToDismissBoxValue.EndToStart -> {
+                if (!didTickLeft) {
+                    didTickLeft = true
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+            SwipeToDismissBoxValue.StartToEnd -> {
+                if (!didTickRight) {
+                    didTickRight = true
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+            SwipeToDismissBoxValue.Settled -> {
+                didTickLeft = false
+                didTickRight = false
+            }
+        }
+    }
+
+    val deleteScale by animateFloatAsState(
+        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.14f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "swipe_left_scale"
+    )
+    val actionScale by animateFloatAsState(
+        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) 1.14f else 0.90f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "swipe_right_scale"
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = true,
+            enableDismissFromEndToStart = true,
+            modifier = Modifier.fillMaxWidth(),
+            backgroundContent = {
+                val leftBg by animateColorAsState(
+                    targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                        Color(0xFFFF3D57)
+                    } else {
+                        Color(0xFF991B2D)
+                    },
+                    animationSpec = tween(durationMillis = 150),
+                    label = "swipe_left_bg"
+                )
+                val rightBg by animateColorAsState(
+                    targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) {
+                        Color(0xFF0284C7)
+                    } else {
+                        Color(0xFF0C4A6E)
+                    },
+                    animationSpec = tween(durationMillis = 150),
+                    label = "swipe_right_bg"
+                )
+
+                val bgColor = when {
+                    isSwipingLeft -> leftBg
+                    isSwipingRight -> rightBg
+                    else -> Color.Transparent
+                }
+                val alignment = if (isSwipingRight) Alignment.CenterStart else Alignment.CenterEnd
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(bgColor)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = alignment
+                ) {
+                    if (isSwipingLeft) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.scale(deleteScale)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Delete",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Delete",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    } else if (isSwipingRight) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.scale(actionScale)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit or Duplicate",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isQuickActionsOpen) "Hide" else "Edit / Duplicate",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            },
+            content = { content() }
+        )
+
+        // Smooth Inline Liquid Glass Edit & Duplicate Quick-Action Strip revealed by Swipe Right
+        AnimatedVisibility(
+            visible = isQuickActionsOpen,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+            ) + fadeIn(tween(180)),
+            exit = shrinkVertically(
+                animationSpec = tween(160, easing = FastOutSlowInEasing)
+            ) + fadeOut(tween(130))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FrostedGlassButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleQuickActions(false)
+                        onEditClick()
+                    },
+                    accentColor = Color(0xFF0284C7),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(13.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit entry",
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Edit",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+
+                FrostedGlassButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleQuickActions(false)
+                        onDuplicateClick()
+                    },
+                    accentColor = Color(0xFF059669),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(13.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Duplicate entry",
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Duplicate",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+
+                IconButton(
+                    onClick = { onToggleQuickActions(false) },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close quick actions",
+                        tint = Color(0xFF94A3B8),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
 }

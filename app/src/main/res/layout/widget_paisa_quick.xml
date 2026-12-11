@@ -5,13 +5,14 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_midnight"
     android:orientation="vertical"
-    android:padding="13dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="10dp">
 
-    <!-- Header Row: Brand Monogram + Date + Refresh -->
+    <!-- Header Row: Liquid Glass Monogram + Date + Liquid Glass Refresh Pill -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="24dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -20,8 +21,9 @@
             android:layout_height="24dp"
             android:background="@drawable/widget_badge_bg"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:text="₹"
-            android:textColor="#38BDF8"
+            android:textColor="#7DD3FC"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -29,6 +31,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
+            android:includeFontPadding="false"
+            android:maxLines="1"
             android:text="@string/app_name"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
@@ -41,6 +45,7 @@
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:text="• Today"
             android:textColor="#94A3B8"
@@ -48,52 +53,58 @@
 
         <ImageView
             android:id="@+id/widget_refresh_btn"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:background="@drawable/widget_refresh_btn_bg"
             android:contentDescription="Refresh Widget"
-            android:padding="4dp"
+            android:padding="5dp"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <!-- Live Metrics Row: Today's Spend | Net Balance -->
+    <!-- Live Metrics Row: Balanced Liquid Glass Hero Cards -->
     <LinearLayout
         android:id="@+id/widget_metrics_row"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="9dp"
-        android:layout_marginBottom="9dp"
+        android:layout_marginVertical="7dp"
         android:layout_weight="1"
         android:baselineAligned="false"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- Today's Spend Card -->
+        <!-- Today's Spend Glass Tile -->
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginEnd="5dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_tile_bg"
+            android:background="@drawable/widget_tile_spend"
             android:gravity="center_vertical"
+            android:minHeight="60dp"
             android:orientation="vertical"
             android:paddingHorizontal="10dp"
             android:paddingVertical="7dp">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/widget_spend_title"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.04"
                 android:maxLines="1"
                 android:text="TODAY'S SPEND"
-                android:textColor="#94A3B8"
+                android:textColor="#CBD5E1"
                 android:textSize="9sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_today_spend"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="₹ 0"
                 android:textColor="#FF8A80"
@@ -102,44 +113,50 @@
 
             <TextView
                 android:id="@+id/widget_today_count"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="0 entries"
-                android:textColor="#64748B"
+                android:text="0 entries today"
+                android:textColor="#94A3B8"
                 android:textSize="10sp" />
         </LinearLayout>
 
-        <!-- Net Balance Card -->
+        <!-- Net Balance Glass Tile -->
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_tile_bg"
+            android:background="@drawable/widget_tile_balance"
             android:gravity="center_vertical"
+            android:minHeight="60dp"
             android:orientation="vertical"
             android:paddingHorizontal="10dp"
             android:paddingVertical="7dp">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/widget_balance_title"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.04"
                 android:maxLines="1"
                 android:text="NET BALANCE"
-                android:textColor="#94A3B8"
+                android:textColor="#CBD5E1"
                 android:textSize="9sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_net_balance"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="₹ 0"
                 android:textColor="#FFFFFF"
@@ -148,21 +165,22 @@
 
             <TextView
                 android:id="@+id/widget_balance_subtitle"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="All accounts"
-                android:textColor="#38BDF8"
+                android:textColor="#7DD3FC"
                 android:textSize="10sp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Quick-Add Action Row -->
+    <!-- Quick-Add Liquid Glass Pill Action Row -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="34dp"
         android:orientation="horizontal">
 
         <TextView
@@ -170,11 +188,13 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="4dp"
-            android:layout_weight="1.15"
+            android:layout_weight="1.12"
             android:background="@drawable/widget_btn_expense"
             android:ellipsize="end"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:maxLines="1"
+            android:paddingHorizontal="4dp"
             android:text="@string/widget_action_expense"
             android:textColor="#FFFFFF"
             android:textSize="11.5sp"
@@ -185,11 +205,13 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginHorizontal="2dp"
-            android:layout_weight="1"
+            android:layout_weight="1.0"
             android:background="@drawable/widget_btn_income"
             android:ellipsize="end"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:maxLines="1"
+            android:paddingHorizontal="4dp"
             android:text="@string/widget_action_income"
             android:textColor="#FFFFFF"
             android:textSize="11.5sp"
@@ -204,7 +226,9 @@
             android:background="@drawable/widget_btn_gave"
             android:ellipsize="end"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:maxLines="1"
+            android:paddingHorizontal="4dp"
             android:text="@string/widget_action_gave"
             android:textColor="#FFFFFF"
             android:textSize="11.5sp"

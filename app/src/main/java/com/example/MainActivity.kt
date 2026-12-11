@@ -52,11 +52,13 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        appLockManager.refreshCapabilities()
-        // Lock immediately on cold launch when App Lock is enabled (no flicker of balances)
-        isAppLocked = appLockManager.config.value.isLockEnabled
+        // Lock immediately on cold launch from fast prefs check (zero Binder IPC stall during first frame)
+        isAppLocked = appLockManager.isLockEnabledFast()
 
-        // Keep Daily Reminder scheduled off the main UI thread so first frame renders immediately
+        // Refresh biometric capabilities and Daily Reminder off the main UI thread
+        lifecycleScope.launch(Dispatchers.Default) {
+            appLockManager.refreshCapabilities()
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             val currentSettings = preferencesManager.settings.value
             if (currentSettings.dailyReminderEnabled) {
@@ -108,9 +110,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (lastBackgroundedAt > 0L) {
-            appLockManager.refreshCapabilities()
-            if (appLockManager.config.value.isLockEnabled) {
+        val resumedFromBackground = lastBackgroundedAt > 0L
+        if (resumedFromBackground) {
+            if (appLockManager.isLockEnabledFast()) {
                 val awayDuration = System.currentTimeMillis() - lastBackgroundedAt
                 val delayMs = preferencesManager.settings.value.autoLockDelaySeconds.coerceAtLeast(0) * 1000L
                 if (awayDuration >= delayMs) {
@@ -120,6 +122,11 @@ class MainActivity : FragmentActivity() {
             }
         }
         lastBackgroundedAt = 0L
+        if (resumedFromBackground) {
+            lifecycleScope.launch(Dispatchers.Default) {
+                appLockManager.refreshCapabilities()
+            }
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             PaisaWidgetProvider.updateAllWidgets(applicationContext)
         }

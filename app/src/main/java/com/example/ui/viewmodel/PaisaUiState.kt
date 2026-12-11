@@ -16,6 +16,13 @@ enum class PaisaTab(val title: String) {
     ACCOUNTS("Accounts")
 }
 
+enum class OverviewTypeFilter(val label: String) {
+    ALL("All"),
+    EXPENSE("Expense"),
+    INCOME("Income"),
+    PEOPLE("People")
+}
+
 data class AccountWithBalance(
     val account: AccountEntity,
     val calculatedBalance: Double
@@ -47,6 +54,19 @@ data class PersonWithDebts(
     val netBalance: Double = totalPending
 )
 
+enum class UndoActionType {
+    DELETED,
+    DUPLICATED
+}
+
+data class UndoBannerState(
+    val id: Long = System.nanoTime(),
+    val message: String,
+    val actionType: UndoActionType,
+    val deletedTransaction: TransactionEntity? = null,
+    val duplicatedTransactionId: Long? = null
+)
+
 data class PaisaUiState(
     val accounts: List<AccountWithBalance> = emptyList(),
     val allTransactions: List<TransactionEntity> = emptyList(),
@@ -57,6 +77,7 @@ data class PaisaUiState(
     val monthlyTotalIncome: Double = 0.0,
     val monthlyTotalExpense: Double = 0.0,
     val monthlyNetSavings: Double = 0.0,
+    val todaySpend: Double = 0.0,
     val categorySpendings: List<CategorySpending> = emptyList(),
     val weeklyDailyTrends: List<DailySpending> = emptyList(),
     val selectedMonthYear: String = "",
@@ -65,6 +86,7 @@ data class PaisaUiState(
     val isSpecificDayFiltered: Boolean = false,
     val selectedAccountFilterId: Long? = null,
     val searchQuery: String = "",
+    val selectedTypeFilter: OverviewTypeFilter = OverviewTypeFilter.ALL,
     val selectedCategoryFilter: String? = null,
     val currentTab: PaisaTab = PaisaTab.OVERVIEW,
     val showAddTransactionSheet: Boolean = false,
@@ -82,6 +104,7 @@ data class PaisaUiState(
     val totalLentPending: Double = 0.0,
     val unsettledLentCount: Int = 0,
     val transactionPendingDelete: TransactionEntity? = null,
+    val undoBanner: UndoBannerState? = null,
     val peopleList: List<PersonWithDebts> = emptyList(),
     val selectedPersonForRecord: String? = null,
     val personForAddingMoney: String? = null,

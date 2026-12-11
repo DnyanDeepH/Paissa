@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Subtle luminous sky-white specular rim -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#66FFFFFF"
+                android:centerColor="#4038BDF8"
+                android:endColor="#38FFFFFF"
+                android:centerY="0.5" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+
+    <!-- Frosted smoked obsidian glass body -->
+    <item
+        android:top="1dp"
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#B3142030"
+                android:centerColor="#BA101723"
+                android:endColor="#B5131D2B"
+                android:centerY="0.55" />
+            <corners android:radius="15dp" />
+        </shape>
+    </item>
+
+    <!-- Apple Card-style subtle sky ambient top sheen -->
+    <item
+        android:top="1dp"
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#2438BDF8"
+                android:centerColor="#0838BDF8"
+                android:endColor="#00FFFFFF"
+                android:centerY="0.34" />
+            <corners android:radius="15dp" />
+        </shape>
+    </item>
+
+    <!-- Top crisp glass specular crescent -->
+    <item
+        android:top="1dp"
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#22FFFFFF"
+                android:centerColor="#05FFFFFF"
+                android:endColor="#00FFFFFF"
+                android:centerY="0.22" />
+            <corners android:radius="15dp" />
+        </shape>
+    </item>
+</layer-list>

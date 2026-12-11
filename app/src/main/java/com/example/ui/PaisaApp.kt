@@ -3,6 +3,8 @@ package com.example.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,13 +12,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,30 +39,37 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
 import com.example.data.model.TransactionType
 import com.example.security.AppLockConfig
 import com.example.security.AppLockManager
+import com.example.ui.components.CollapsingFrostedTopBar
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.FrostedGlassFab
-import com.example.ui.components.LiquidGlassActionPill
+import com.example.ui.components.LiquidGlassUndoToast
 import com.example.ui.components.PaisaBottomNav
 import com.example.ui.screens.AccountsScreen
 import com.example.ui.screens.AddAccountDialog
@@ -107,9 +111,11 @@ fun PaisaApp(
         }
     }
 
-    val currencyFormatter = NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-        maximumFractionDigits = 2
-        minimumFractionDigits = 0
+    val currencyFormatter = remember {
+        NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
+            maximumFractionDigits = 2
+            minimumFractionDigits = 0
+        }
     }
 
     val topBarSubtitle = when (uiState.currentTab) {
@@ -119,214 +125,216 @@ fun PaisaApp(
         PaisaTab.ACCOUNTS -> if (uiState.showSettingsScreen) "App Settings" else "Accounts & Wallets"
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0E141F))
-                    .statusBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Brand Emblem + App Title & Contextual Subtitle
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF111A2B))
-                                .border(
-                                    width = 1.dp,
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xFF38BDF8).copy(alpha = 0.55f),
-                                            Color.White.copy(alpha = 0.14f)
-                                        )
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.paisa_app_icon_1795088252077),
-                                contentDescription = "Paisa",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .scale(1.38f)
-                            )
+    // Scroll-aware header collapse & auto-hiding FAB state shared cleanly across all tabs
+    var scrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    var directionalDeltaPx by remember { mutableFloatStateOf(0f) }
+    var isFabVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(uiState.currentTab, uiState.showSettingsScreen, uiState.selectedPersonForRecord) {
+        scrollOffsetPx = 0f
+        directionalDeltaPx = 0f
+        isFabVisible = true
+    }
+
+    val nestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val dy = consumed.y
+                if (dy != 0f) {
+                    scrollOffsetPx = (scrollOffsetPx - dy).coerceAtLeast(0f)
+                    if (scrollOffsetPx <= 24f) {
+                        isFabVisible = true
+                        directionalDeltaPx = 0f
+                    } else {
+                        // Reset accumulator when scroll direction reverses
+                        if ((dy < 0f && directionalDeltaPx > 0f) || (dy > 0f && directionalDeltaPx < 0f)) {
+                            directionalDeltaPx = 0f
                         }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Paisa",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 19.sp,
-                                    letterSpacing = (-0.3).sp
-                                ),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = topBarSubtitle,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFF94A3B8),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        directionalDeltaPx += dy
+                        if (directionalDeltaPx < -28f && scrollOffsetPx > 64f) {
+                            isFabVisible = false
+                            directionalDeltaPx = 0f
+                        } else if (directionalDeltaPx > 16f) {
+                            isFabVisible = true
+                            directionalDeltaPx = 0f
                         }
                     }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    // Sleek Apple-style Liquid Glass PDF Export Action Pill
-                    LiquidGlassActionPill(
-                        onClick = { viewModel.openExportPdfDialog() },
-                        cornerRadius = 19.dp,
-                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(38.dp)
-                            .testTag("top_bar_export_pdf_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PictureAsPdf,
-                            contentDescription = "Export Statement (PDF)",
-                            tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "PDF",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
+                } else if (available.y > 4f) {
+                    // User pulled down at top overscroll — snap back to expanded header & visible FAB
+                    scrollOffsetPx = 0f
+                    directionalDeltaPx = 0f
+                    isFabVisible = true
                 }
-
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = Color.White.copy(alpha = 0.08f)
-                )
-            }
-        },
-        bottomBar = {
-            PaisaBottomNav(
-                selectedTab = uiState.currentTab,
-                onTabSelected = { viewModel.setTab(it) }
-            )
-        },
-        floatingActionButton = {
-            if (uiState.currentTab == PaisaTab.ACCOUNTS && uiState.showSettingsScreen) {
-                // Keep Settings uncluttered without floating overlay button
-            } else if (uiState.currentTab == PaisaTab.PEOPLE) {
-                FrostedGlassFab(
-                    onClick = { viewModel.openAddNewPersonDialog() },
-                    modifier = Modifier.testTag("add_person_fab")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PersonAdd,
-                        contentDescription = "Add Person",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            } else {
-                FrostedGlassFab(
-                    onClick = { viewModel.openAddTransactionSheet() },
-                    modifier = Modifier.testTag("add_transaction_fab")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Transaction",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+                return Offset.Zero
             }
         }
-    ) { innerPadding ->
-        AnimatedContent(
-            targetState = uiState.currentTab,
-            transitionSpec = {
-                (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
-                    scaleIn(
-                        initialScale = 0.972f,
-                        animationSpec = tween(230, easing = FastOutSlowInEasing)
-                    )) togetherWith
-                    (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                        scaleOut(
-                            targetScale = 0.988f,
-                            animationSpec = tween(140, easing = FastOutSlowInEasing)
-                        ))
+    }
+
+    val isHeaderCollapsed = scrollOffsetPx > 32f
+    val headerFrostAlpha by animateFloatAsState(
+        targetValue = if (isHeaderCollapsed) 1f else 0f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "header_frost_veil"
+    )
+
+    val showFabNow = isFabVisible && uiState.undoBanner == null
+    val fabScale by animateFloatAsState(
+        targetValue = if (showFabNow) 1f else 0.56f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 430f),
+        label = "auto_hide_fab_scale"
+    )
+    val fabAlpha by animateFloatAsState(
+        targetValue = if (showFabNow) 1f else 0f,
+        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        label = "auto_hide_fab_alpha"
+    )
+    val fabTuckPx = with(LocalDensity.current) { 26.dp.toPx() }
+    val fabTranslationY by animateFloatAsState(
+        targetValue = if (showFabNow) 0f else fabTuckPx,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "auto_hide_fab_y"
+    )
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(nestedScrollConnection),
+            topBar = {
+                CollapsingFrostedTopBar(
+                    subtitle = topBarSubtitle,
+                    isCollapsed = isHeaderCollapsed,
+                    onExportPdfClick = { viewModel.openExportPdfDialog() }
+                )
             },
-            label = "tab_depth_transition",
-            modifier = Modifier.padding(top = innerPadding.calculateTopPadding())
-        ) { tab ->
-            when (tab) {
-                PaisaTab.OVERVIEW -> {
-                    OverviewScreen(
-                        uiState = uiState,
-                        onPreviousMonth = { viewModel.previousMonth() },
-                        onNextMonth = { viewModel.nextMonth() },
-                        onResetMonth = { viewModel.resetToCurrentMonth() },
-                        onSelectCalendarDate = { y, m, d, byDay ->
-                            viewModel.selectCalendarDate(y, m, d, byDay)
-                        },
-                        onSearchChange = { viewModel.setSearchQuery(it) },
-                        onAccountFilterChange = { viewModel.setAccountFilter(it) },
-                        onTransactionClick = { viewModel.openAddTransactionSheet(it) },
-                        onDeleteTransaction = { viewModel.requestDeleteTransaction(it) },
-                        onToggleSettled = { viewModel.toggleTransactionSettled(it) },
-                        onAddTransactionClick = { viewModel.openAddTransactionSheet() },
-                        onNavigateToPeople = { viewModel.setTab(PaisaTab.PEOPLE) },
-                        onToggleHideBalances = { viewModel.toggleHideBalances() }
-                    )
-                }
-
-                PaisaTab.ANALYTICS -> {
-                    AnalyticsScreen(
-                        uiState = uiState,
-                        onPreviousMonth = { viewModel.previousMonth() },
-                        onNextMonth = { viewModel.nextMonth() },
-                        onResetMonth = { viewModel.resetToCurrentMonth() },
-                        onSelectCalendarDate = { y, m, d, byDay ->
-                            viewModel.selectCalendarDate(y, m, d, byDay)
+            bottomBar = {
+                PaisaBottomNav(
+                    selectedTab = uiState.currentTab,
+                    onTabSelected = { viewModel.setTab(it) }
+                )
+            },
+            floatingActionButton = {
+                if (uiState.currentTab == PaisaTab.ACCOUNTS && uiState.showSettingsScreen) {
+                    // Keep Settings uncluttered without floating overlay button
+                } else {
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = fabScale
+                            scaleY = fabScale
+                            alpha = fabAlpha
+                            translationY = fabTranslationY
                         }
-                    )
+                    ) {
+                        if (uiState.currentTab == PaisaTab.PEOPLE) {
+                            FrostedGlassFab(
+                                onClick = {
+                                    if (showFabNow) viewModel.openAddNewPersonDialog()
+                                },
+                                modifier = Modifier.testTag("add_person_fab")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PersonAdd,
+                                    contentDescription = "Add Person",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        } else {
+                            FrostedGlassFab(
+                                onClick = {
+                                    if (showFabNow) viewModel.openAddTransactionSheet()
+                                },
+                                modifier = Modifier.testTag("add_transaction_fab")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add Transaction",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = innerPadding.calculateTopPadding())
+            ) {
+                AnimatedContent(
+                    targetState = uiState.currentTab,
+                    transitionSpec = {
+                        (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.972f,
+                                animationSpec = tween(230, easing = FastOutSlowInEasing)
+                            )) togetherWith
+                            (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                                scaleOut(
+                                    targetScale = 0.988f,
+                                    animationSpec = tween(140, easing = FastOutSlowInEasing)
+                                ))
+                    },
+                    label = "tab_depth_transition",
+                    modifier = Modifier.fillMaxSize()
+                ) { tab ->
+                    when (tab) {
+                        PaisaTab.OVERVIEW -> {
+                            OverviewScreen(
+                                uiState = uiState,
+                                onPreviousMonth = { viewModel.previousMonth() },
+                                onNextMonth = { viewModel.nextMonth() },
+                                onResetMonth = { viewModel.resetToCurrentMonth() },
+                                onSelectCalendarDate = { y, m, d, byDay ->
+                                    viewModel.selectCalendarDate(y, m, d, byDay)
+                                },
+                                onSearchChange = { viewModel.setSearchQuery(it) },
+                                onTypeFilterChange = { viewModel.setTypeFilter(it) },
+                                onAccountFilterChange = { viewModel.setAccountFilter(it) },
+                                onTransactionClick = { viewModel.openAddTransactionSheet(it) },
+                                onDeleteTransaction = { viewModel.deleteTransactionWithUndo(it) },
+                                onDuplicateTransaction = { viewModel.duplicateTransaction(it) },
+                                onToggleSettled = { viewModel.toggleTransactionSettled(it) },
+                                onAddTransactionClick = { viewModel.openAddTransactionSheet() },
+                                onNavigateToPeople = { viewModel.setTab(PaisaTab.PEOPLE) },
+                                onToggleHideBalances = { viewModel.toggleHideBalances() }
+                            )
+                        }
 
-                PaisaTab.PEOPLE -> {
-                    PeopleScreen(
-                        uiState = uiState,
-                        onAddPersonClick = { viewModel.openAddNewPersonDialog() },
-                        onSelectPerson = { viewModel.openPersonRecord(it) },
-                        onClosePersonRecord = { viewModel.closePersonRecord() },
-                        onAddMoneyToPerson = { personName, isYouGot ->
-                            viewModel.openAddMoneyToPerson(personName, isYouGot)
-                        },
-                        onSettleAllForPerson = { viewModel.settleAllForPerson(it) },
-                        onDeletePerson = { viewModel.deletePerson(it) },
-                        onToggleSettled = { viewModel.toggleTransactionSettled(it) },
-                        onDeleteTransaction = { viewModel.requestDeleteTransaction(it) },
-                        onExportPersonPdf = { viewModel.openExportPdfDialog(it) }
-                    )
-                }
+                        PaisaTab.ANALYTICS -> {
+                            AnalyticsScreen(
+                                uiState = uiState,
+                                onPreviousMonth = { viewModel.previousMonth() },
+                                onNextMonth = { viewModel.nextMonth() },
+                                onResetMonth = { viewModel.resetToCurrentMonth() },
+                                onSelectCalendarDate = { y, m, d, byDay ->
+                                    viewModel.selectCalendarDate(y, m, d, byDay)
+                                }
+                            )
+                        }
+
+                        PaisaTab.PEOPLE -> {
+                            PeopleScreen(
+                                uiState = uiState,
+                                onAddPersonClick = { viewModel.openAddNewPersonDialog() },
+                                onSelectPerson = { viewModel.openPersonRecord(it) },
+                                onClosePersonRecord = { viewModel.closePersonRecord() },
+                                onAddMoneyToPerson = { personName, isYouGot ->
+                                    viewModel.openAddMoneyToPerson(personName, isYouGot)
+                                },
+                                onSettleAllForPerson = { viewModel.settleAllForPerson(it) },
+                                onDeletePerson = { viewModel.deletePerson(it) },
+                                onToggleSettled = { viewModel.toggleTransactionSettled(it) },
+                                onDeleteTransaction = { viewModel.deleteTransactionWithUndo(it) },
+                                onExportPersonPdf = { viewModel.openExportPdfDialog(it) }
+                            )
+                        }
 
                 PaisaTab.ACCOUNTS -> {
                     if (uiState.showSettingsScreen) {
@@ -390,6 +398,35 @@ fun PaisaApp(
                 }
             }
         }
+
+                // Subtle Frosted Top Edge Scrim Veil while content scrolls underneath the header
+                if (headerFrostAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(18.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFF0B0F17).copy(alpha = 0.72f * headerFrostAlpha),
+                                        Color(0xFF0B0F17).copy(alpha = 0.24f * headerFrostAlpha),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
+            }
+        }
+
+        // Floating Liquid Glass "Undo" Toast Pill above Bottom Navigation Bar
+        LiquidGlassUndoToast(
+            banner = uiState.undoBanner,
+            onUndo = { viewModel.undoLastAction() },
+            onDismiss = { viewModel.dismissUndoBanner() },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
 
         // Modals & Sheets
         if (uiState.showAddTransactionSheet) {

@@ -54,6 +54,7 @@ import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.LiquidGlassCalendarNavBar
 import com.example.ui.components.PaisaDonutChart
 import com.example.ui.components.PaisaWeeklyBarChart
+import com.example.ui.components.formatRollingAmount
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
 import java.text.NumberFormat
@@ -137,6 +138,7 @@ fun AnalyticsScreen(
             expense / days
         }
     }
+    val animDailyAverage = rememberAnimatedDouble(dailyAverageSpend)
 
     val topCategory = uiState.categorySpendings.firstOrNull()
 
@@ -228,22 +230,22 @@ fun AnalyticsScreen(
                 ) {
                     CashFlowKpiColumn(
                         label = "Income",
-                        value = "${uiState.currencySymbol}${currencyFormatter.format(animIncome)}",
+                        value = "${uiState.currencySymbol}${formatRollingAmount(animIncome, income, currencyFormatter)}",
                         dotColor = incomeGreen,
                         valueColor = Color.White,
                         modifier = Modifier.weight(1f)
                     )
                     CashFlowKpiColumn(
                         label = "Expense",
-                        value = "${uiState.currencySymbol}${currencyFormatter.format(animExpense)}",
+                        value = "${uiState.currencySymbol}${formatRollingAmount(animExpense, expense, currencyFormatter)}",
                         dotColor = expenseRed,
                         valueColor = Color.White,
                         modifier = Modifier.weight(1f)
                     )
-                    val netPrefix = if (animNetFlow < 0) "-" else if (animNetFlow > 0) "+" else ""
+                    val netPrefix = if (animNetFlow < -0.5) "-" else if (animNetFlow > 0.5) "+" else ""
                     CashFlowKpiColumn(
                         label = "Net",
-                        value = "$netPrefix${uiState.currencySymbol}${currencyFormatter.format(abs(animNetFlow))}",
+                        value = "$netPrefix${uiState.currencySymbol}${formatRollingAmount(abs(animNetFlow), abs(netFlow), currencyFormatter)}",
                         dotColor = if (netFlow >= 0) skyAccent else expenseRed,
                         valueColor = when {
                             netFlow > 0 -> incomeHighlight
@@ -350,8 +352,11 @@ fun AnalyticsScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "${uiState.currencySymbol}${currencyFormatter.format(dailyAverageSpend)}",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                            text = "${uiState.currencySymbol}${formatRollingAmount(animDailyAverage, dailyAverageSpend, currencyFormatter)}",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,

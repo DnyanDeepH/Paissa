@@ -70,8 +70,14 @@ fun AddAccountDialog(
         mutableStateOf(editingAccount?.name ?: "")
     }
     var initialBalanceText by remember(editingAccount) {
-        val initial = editingAccount?.initialBalance ?: 0.0
-        val formatted = if (initial % 1.0 == 0.0) initial.toLong().toString() else initial.toString()
+        val initial = editingAccount?.initialBalance
+        val formatted = if (initial == null || initial == 0.0) {
+            ""
+        } else if (initial % 1.0 == 0.0) {
+            initial.toLong().toString()
+        } else {
+            initial.toString()
+        }
         mutableStateOf(formatted)
     }
     var selectedType by remember(editingAccount) {
@@ -104,6 +110,7 @@ fun AddAccountDialog(
     val cardBg = Color(0xFF1B2432)
     val subtleBorder = Color.White.copy(alpha = 0.14f)
     val slateAccent = Color(0xFF64748B)
+    val primaryActionBlue = Color(0xFF0284C7)
     val activeAccent = Color(selectedColorHex)
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
@@ -380,7 +387,7 @@ fun AddAccountDialog(
                             }
                         },
                         enabled = nameText.isNotBlank(),
-                        accentColor = activeAccent,
+                        accentColor = primaryActionBlue,
                         contentColor = Color.White,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier

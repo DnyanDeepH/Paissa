@@ -206,7 +206,7 @@ fun PaisaBottomNav(
 
     val backgroundColor = MaterialTheme.colorScheme.background
     val trackHeight = 58.dp
-    val totalBarHeight = 72.dp
+    val totalBarHeight = 62.dp
     val trackShape = CircleShape
 
     Box(
@@ -401,28 +401,27 @@ fun PaisaBottomNav(
                 )
 
                 // 2. Single Shared Animated Apple-style Liquid Glass Optical Lens Indicator
-                // Compact & tucked neatly inside the track when resting on an active page;
-                // smoothly swells into a magnified floating droplet when held or dragged.
+                // Keeps the exact same compact size at rest and while dragging, with smooth spring glide and glass sheen.
                 val minEdge = minOf(leftEdge.value, rightEdge.value)
                 val maxEdge = maxOf(leftEdge.value, rightEdge.value)
                 val stretchFactor = abs(rightEdge.value - leftEdge.value).coerceIn(0f, 1.8f)
 
-                val horizontalInset = 2.5.dp - (6.5.dp * liftAmount)
+                val horizontalInset = 2.5.dp
                 val rawLeft = horizontalTrackPadding + slotWidth * minEdge + horizontalInset
                 val rawRight = horizontalTrackPadding + slotWidth * (maxEdge + 1f) - horizontalInset
-                val minLensWidth = (slotWidth - 6.dp).coerceAtLeast(52.dp)
-                val clampedLeft = rawLeft.coerceIn(0.dp, (containerWidth - minLensWidth).coerceAtLeast(0.dp))
-                val clampedRight = rawRight.coerceIn(clampedLeft + minLensWidth, containerWidth)
+                val minLensWidth = (slotWidth - horizontalInset * 2).coerceAtLeast(52.dp)
+                val clampedLeft = rawLeft.coerceIn(
+                    horizontalTrackPadding + horizontalInset,
+                    (containerWidth - horizontalTrackPadding - horizontalInset - minLensWidth).coerceAtLeast(0.dp)
+                )
+                val clampedRight = rawRight.coerceIn(
+                    clampedLeft + minLensWidth,
+                    (containerWidth - horizontalTrackPadding - horizontalInset).coerceAtLeast(clampedLeft + minLensWidth)
+                )
                 val lensWidth = (clampedRight - clampedLeft).coerceAtLeast(minLensWidth)
 
-                val targetLensHeight = (48.dp + (19.dp * liftAmount) + (3.dp * stretchFactor.coerceAtMost(1f)) - (stretchFactor * 2.5f).dp)
-                    .coerceIn(46.dp, 68.dp)
-                val lensHeight by animateDpAsState(
-                    targetValue = targetLensHeight,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 440f),
-                    label = "liquid_lens_height"
-                )
-                val lensCornerRadius = (lensHeight / 2f).coerceIn(22.dp, 30.dp)
+                val lensHeight = 48.dp
+                val lensCornerRadius = 24.dp
 
                 LiquidGlassLens(
                     width = lensWidth,
@@ -457,11 +456,7 @@ fun PaisaBottomNav(
                         )
 
                         val iconScale by animateFloatAsState(
-                            targetValue = when {
-                                isSelected && (isDragging || isHoldingLens) -> 1.12f
-                                isSelected -> 1.02f
-                                else -> 0.96f
-                            },
+                            targetValue = if (isSelected) 1.02f else 0.96f,
                             animationSpec = spring(
                                 dampingRatio = 0.68f,
                                 stiffness = 400f

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -639,6 +641,11 @@ fun PeopleScreen(
                     border = BorderStroke(1.dp, subtleBorder),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = tween(durationMillis = 220),
+                            fadeOutSpec = tween(durationMillis = 180),
+                            placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                        )
                         .clip(RoundedCornerShape(18.dp))
                         .clickable { onSelectPerson(person.personName) }
                         .testTag("person_card_${person.personName.replace(" ", "_").lowercase()}")
@@ -1202,6 +1209,11 @@ private fun PersonRecordDetailPage(
                 border = BorderStroke(1.dp, subtleBorder),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateItem(
+                        fadeInSpec = tween(durationMillis = 220),
+                        fadeOutSpec = tween(durationMillis = 180),
+                        placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                    )
                     .testTag("person_record_item_${tx.id}")
             ) {
                 Row(

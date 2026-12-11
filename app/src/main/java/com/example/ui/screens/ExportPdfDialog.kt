@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,9 @@ import com.example.ui.components.FrostedGlassButton
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.ui.viewmodel.PersonWithDebts
 import com.example.util.PdfExporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -109,6 +113,8 @@ fun ExportPdfDialog(
     var includeDebts by remember { mutableStateOf(true) }
     var includeTransactions by remember { mutableStateOf(true) }
     var savedResult by remember { mutableStateOf<PdfExporter.FileExportResult?>(null) }
+    var isExporting by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
 
     // Custom Date Range State (defaults to current month bounds)
     val initialStartCal = remember {
@@ -1005,7 +1011,7 @@ fun ExportPdfDialog(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // Bottom Action Buttons (Share & Save PDF side-by-side with Frosted Glass)
-                    val isActionEnabled = if (isPersonMode) {
+                    val isActionEnabled = !isExporting && if (isPersonMode) {
                         activePerson != null
                     } else {
                         includeDebts || includeTransactions
@@ -1018,35 +1024,46 @@ fun ExportPdfDialog(
                     ) {
                         FrostedGlassButton(
                             onClick = {
-                                if (isPersonMode && activePerson != null) {
-                                    PdfExporter.exportPersonReport(
-                                        context = context,
-                                        person = activePerson,
-                                        accounts = uiState.accounts.map { it.account },
-                                        dateRangeSubtitle = dateRangeText,
-                                        currencySymbol = uiState.currencySymbol,
-                                        filteredTransactions = activePersonTransactions,
-                                        action = PdfExporter.ExportAction.SHARE,
-                                        dateFormatPattern = uiState.pdfDateFormat
-                                    )
-                                } else {
-                                    PdfExporter.exportReport(
-                                        context = context,
-                                        reportPeriodTitle = reportPeriodTitle,
-                                        dateRangeSubtitle = dateRangeText,
-                                        transactions = targetTransactions,
-                                        peopleList = uiState.peopleList,
-                                        accounts = uiState.accounts.map { it.account },
-                                        totalNetWorth = uiState.totalNetWorth,
-                                        currencySymbol = uiState.currencySymbol,
-                                        includeDebts = includeDebts,
-                                        includeTransactions = includeTransactions,
-                                        action = PdfExporter.ExportAction.SHARE,
-                                        accountHolderName = uiState.pdfAccountHolderName,
-                                        dateFormatPattern = uiState.pdfDateFormat
-                                    )
+                                if (isExporting) return@FrostedGlassButton
+                                isExporting = true
+                                val accountsSnapshot = uiState.accounts.map { it.account }
+                                coroutineScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            if (isPersonMode && activePerson != null) {
+                                                PdfExporter.exportPersonReport(
+                                                    context = context,
+                                                    person = activePerson,
+                                                    accounts = accountsSnapshot,
+                                                    dateRangeSubtitle = dateRangeText,
+                                                    currencySymbol = uiState.currencySymbol,
+                                                    filteredTransactions = activePersonTransactions,
+                                                    action = PdfExporter.ExportAction.SHARE,
+                                                    dateFormatPattern = uiState.pdfDateFormat
+                                                )
+                                            } else {
+                                                PdfExporter.exportReport(
+                                                    context = context,
+                                                    reportPeriodTitle = reportPeriodTitle,
+                                                    dateRangeSubtitle = dateRangeText,
+                                                    transactions = targetTransactions,
+                                                    peopleList = uiState.peopleList,
+                                                    accounts = accountsSnapshot,
+                                                    totalNetWorth = uiState.totalNetWorth,
+                                                    currencySymbol = uiState.currencySymbol,
+                                                    includeDebts = includeDebts,
+                                                    includeTransactions = includeTransactions,
+                                                    action = PdfExporter.ExportAction.SHARE,
+                                                    accountHolderName = uiState.pdfAccountHolderName,
+                                                    dateFormatPattern = uiState.pdfDateFormat
+                                                )
+                                            }
+                                        }
+                                        onDismiss()
+                                    } finally {
+                                        isExporting = false
+                                    }
                                 }
-                                onDismiss()
                             },
                             enabled = isActionEnabled,
                             accentColor = slateAccent,
@@ -1064,41 +1081,52 @@ fun ExportPdfDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share", maxLines = 1)
+                            Text(if (isExporting) "Working..." else "Share", maxLines = 1)
                         }
 
                         FrostedGlassButton(
                             onClick = {
-                                val result = if (isPersonMode && activePerson != null) {
-                                    PdfExporter.exportPersonReport(
-                                        context = context,
-                                        person = activePerson,
-                                        accounts = uiState.accounts.map { it.account },
-                                        dateRangeSubtitle = dateRangeText,
-                                        currencySymbol = uiState.currencySymbol,
-                                        filteredTransactions = activePersonTransactions,
-                                        action = PdfExporter.ExportAction.SAVE_TO_DEVICE,
-                                        dateFormatPattern = uiState.pdfDateFormat
-                                    )
-                                } else {
-                                    PdfExporter.exportReport(
-                                        context = context,
-                                        reportPeriodTitle = reportPeriodTitle,
-                                        dateRangeSubtitle = dateRangeText,
-                                        transactions = targetTransactions,
-                                        peopleList = uiState.peopleList,
-                                        accounts = uiState.accounts.map { it.account },
-                                        totalNetWorth = uiState.totalNetWorth,
-                                        currencySymbol = uiState.currencySymbol,
-                                        includeDebts = includeDebts,
-                                        includeTransactions = includeTransactions,
-                                        action = PdfExporter.ExportAction.SAVE_TO_DEVICE,
-                                        accountHolderName = uiState.pdfAccountHolderName,
-                                        dateFormatPattern = uiState.pdfDateFormat
-                                    )
-                                }
-                                if (result != null) {
-                                    savedResult = result
+                                if (isExporting) return@FrostedGlassButton
+                                isExporting = true
+                                val accountsSnapshot = uiState.accounts.map { it.account }
+                                coroutineScope.launch {
+                                    try {
+                                        val result = withContext(Dispatchers.IO) {
+                                            if (isPersonMode && activePerson != null) {
+                                                PdfExporter.exportPersonReport(
+                                                    context = context,
+                                                    person = activePerson,
+                                                    accounts = accountsSnapshot,
+                                                    dateRangeSubtitle = dateRangeText,
+                                                    currencySymbol = uiState.currencySymbol,
+                                                    filteredTransactions = activePersonTransactions,
+                                                    action = PdfExporter.ExportAction.SAVE_TO_DEVICE,
+                                                    dateFormatPattern = uiState.pdfDateFormat
+                                                )
+                                            } else {
+                                                PdfExporter.exportReport(
+                                                    context = context,
+                                                    reportPeriodTitle = reportPeriodTitle,
+                                                    dateRangeSubtitle = dateRangeText,
+                                                    transactions = targetTransactions,
+                                                    peopleList = uiState.peopleList,
+                                                    accounts = accountsSnapshot,
+                                                    totalNetWorth = uiState.totalNetWorth,
+                                                    currencySymbol = uiState.currencySymbol,
+                                                    includeDebts = includeDebts,
+                                                    includeTransactions = includeTransactions,
+                                                    action = PdfExporter.ExportAction.SAVE_TO_DEVICE,
+                                                    accountHolderName = uiState.pdfAccountHolderName,
+                                                    dateFormatPattern = uiState.pdfDateFormat
+                                                )
+                                            }
+                                        }
+                                        if (result != null) {
+                                            savedResult = result
+                                        }
+                                    } finally {
+                                        isExporting = false
+                                    }
                                 }
                             },
                             enabled = isActionEnabled,
@@ -1117,7 +1145,7 @@ fun ExportPdfDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save PDF", maxLines = 1)
+                            Text(if (isExporting) "Saving..." else "Save PDF", maxLines = 1)
                         }
                     }
                 }

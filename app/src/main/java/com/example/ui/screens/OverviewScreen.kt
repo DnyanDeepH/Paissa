@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -62,20 +65,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.model.TransactionType
 import com.example.ui.components.AppleHeroCard
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassCalendarNavBar
 import com.example.ui.components.LiquidGlassFilterChip
 import com.example.ui.components.PrivacyRevealText
-import com.example.ui.components.SwipeToDeleteContainer
+import com.example.ui.components.SwipeableTransactionContainer
 import com.example.ui.components.TransactionItemCard
+import com.example.ui.components.formatRollingAmount
 import com.example.ui.components.rememberAnimatedDouble
+import com.example.ui.viewmodel.OverviewTypeFilter
 import com.example.ui.viewmodel.PaisaUiState
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OverviewScreen(
     uiState: PaisaUiState,
@@ -84,9 +94,11 @@ fun OverviewScreen(
     onResetMonth: () -> Unit,
     onSelectCalendarDate: (year: Int, monthZeroBased: Int, dayOfMonth: Int, filterByDay: Boolean) -> Unit = { _, _, _, _ -> },
     onSearchChange: (String) -> Unit,
+    onTypeFilterChange: (OverviewTypeFilter) -> Unit = {},
     onAccountFilterChange: (Long?) -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
+    onDuplicateTransaction: (TransactionEntity) -> Unit = {},
     onToggleSettled: (TransactionEntity) -> Unit,
     onAddTransactionClick: () -> Unit,
     onNavigateToPeople: () -> Unit,
@@ -112,8 +124,11 @@ fun OverviewScreen(
     val animMonthlyIncome = rememberAnimatedDouble(uiState.monthlyTotalIncome)
     val animMonthlyExpense = rememberAnimatedDouble(uiState.monthlyTotalExpense)
     val animMonthlyNet = rememberAnimatedDouble(uiState.monthlyNetSavings)
+    val animTodaySpend = rememberAnimatedDouble(uiState.todaySpend)
+    val animLentPending = rememberAnimatedDouble(uiState.totalLentPending)
 
     var showCalendarDialog by remember { mutableStateOf(false) }
+    var expandedActionTxId by remember { mutableStateOf<Long?>(null) }
 
     if (showCalendarDialog) {
         FloatingCalendarDialog(
@@ -142,6 +157,13 @@ fun OverviewScreen(
     val skyAccent = Color(0xFF38BDF8)
     val actionBlue = Color(0xFF0284C7)
 
+    val groupedTransactions = remember(uiState.filteredTransactions) {
+        groupTransactionsByDate(uiState.filteredTransactions)
+    }
+    val hasActiveFilters = uiState.searchQuery.isNotBlank() ||
+            uiState.selectedTypeFilter != OverviewTypeFilter.ALL ||
+            uiState.selectedAccountFilterId != null
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -152,7 +174,7 @@ fun OverviewScreen(
             top = 8.dp,
             bottom = 148.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Calendar / Date & Month Selector Bar
         item {
@@ -186,11 +208,16 @@ fun OverviewScreen(
                 netSavings < 0.0 -> expenseHighlight
                 else -> mutedText
             }
+            val formattedNet = formatRollingAmount(abs(animMonthlyNet), abs(netSavings), currencyFormatter)
             val netBadgeVisibleText = when {
-                animMonthlyNet > 0.0 -> "+${uiState.currencySymbol}${currencyFormatter.format(animMonthlyNet)} net"
-                animMonthlyNet < 0.0 -> "-${uiState.currencySymbol}${currencyFormatter.format(abs(animMonthlyNet))} net"
+                animMonthlyNet > 0.005 -> "+${uiState.currencySymbol}$formattedNet net"
+                animMonthlyNet < -0.005 -> "-${uiState.currencySymbol}$formattedNet net"
                 else -> "Net ${uiState.currencySymbol}0"
             }
+            val formattedTotalWorth = formatRollingAmount(animTotalNetWorth, uiState.totalNetWorth, currencyFormatter)
+            val formattedTodaySpend = formatRollingAmount(animTodaySpend, uiState.todaySpend, currencyFormatter)
+            val formattedIncome = formatRollingAmount(animMonthlyIncome, uiState.monthlyTotalIncome, currencyFormatter)
+            val formattedExpense = formatRollingAmount(animMonthlyExpense, uiState.monthlyTotalExpense, currencyFormatter)
 
             AppleHeroCard(
                 ambientColor = heroAmbientColor,
@@ -230,7 +257,7 @@ fun OverviewScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         PrivacyRevealText(
-                            visibleText = "${uiState.currencySymbol} ${currencyFormatter.format(animTotalNetWorth)}",
+                            visibleText = "${uiState.currencySymbol} $formattedTotalWorth",
                             hiddenText = "${uiState.currencySymbol} •••••",
                             isHidden = uiState.hideBalances,
                             style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp),
@@ -241,19 +268,52 @@ fun OverviewScreen(
                         )
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = netBadgeBg
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        PrivacyRevealText(
-                            visibleText = netBadgeVisibleText,
-                            hiddenText = "Hidden",
-                            isHidden = uiState.hideBalances,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = netBadgeColor,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = netBadgeBg
+                        ) {
+                            PrivacyRevealText(
+                                visibleText = netBadgeVisibleText,
+                                hiddenText = "Hidden",
+                                isHidden = uiState.hideBalances,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = netBadgeColor,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = innerBg.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                            modifier = Modifier.testTag("today_spend_badge")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (uiState.todaySpend > 0.0) expenseHighlight else skyAccent)
+                                )
+                                PrivacyRevealText(
+                                    visibleText = "Today ${uiState.currencySymbol}$formattedTodaySpend",
+                                    hiddenText = "Today •••",
+                                    isHidden = uiState.hideBalances,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -266,7 +326,7 @@ fun OverviewScreen(
                 ) {
                     OverviewCashflowTile(
                         label = "Income",
-                        visibleAmount = "+${uiState.currencySymbol}${currencyFormatter.format(animMonthlyIncome)}",
+                        visibleAmount = "+${uiState.currencySymbol}$formattedIncome",
                         hiddenAmount = "${uiState.currencySymbol} ••••",
                         isHidden = uiState.hideBalances,
                         icon = Icons.Default.ArrowDownward,
@@ -276,7 +336,7 @@ fun OverviewScreen(
                     )
                     OverviewCashflowTile(
                         label = "Expense",
-                        visibleAmount = "-${uiState.currencySymbol}${currencyFormatter.format(animMonthlyExpense)}",
+                        visibleAmount = "-${uiState.currencySymbol}$formattedExpense",
                         hiddenAmount = "${uiState.currencySymbol} ••••",
                         isHidden = uiState.hideBalances,
                         icon = Icons.Default.ArrowUpward,
@@ -334,9 +394,9 @@ fun OverviewScreen(
                                 text = if (uiState.hideBalances) {
                                     "${uiState.currencySymbol} •••• pending • ${uiState.unsettledLentCount} ${if (uiState.unsettledLentCount == 1) "entry" else "entries"}"
                                 } else {
-                                    "${uiState.currencySymbol}${currencyFormatter.format(uiState.totalLentPending)} pending • ${uiState.unsettledLentCount} ${if (uiState.unsettledLentCount == 1) "entry" else "entries"}"
+                                    "${uiState.currencySymbol}${formatRollingAmount(animLentPending, uiState.totalLentPending, currencyFormatter)} pending • ${uiState.unsettledLentCount} ${if (uiState.unsettledLentCount == 1) "entry" else "entries"}"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = lentHighlight
                             )
                         }
@@ -495,7 +555,7 @@ fun OverviewScreen(
                     onValueChange = onSearchChange,
                     placeholder = {
                         Text(
-                            text = "Search category, person, or note...",
+                            text = "Search category, person, account, or note...",
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -538,11 +598,64 @@ fun OverviewScreen(
                     shape = RoundedCornerShape(14.dp),
                     singleLine = true
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Compact Type Filter Pills (All / Expense / Income / People)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("overview_type_filter_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OverviewTypeFilter.entries.forEach { filter ->
+                        val isSelected = uiState.selectedTypeFilter == filter
+                        val chipAccent = when (filter) {
+                            OverviewTypeFilter.ALL -> skyAccent
+                            OverviewTypeFilter.EXPENSE -> expenseRed
+                            OverviewTypeFilter.INCOME -> incomeGreen
+                            OverviewTypeFilter.PEOPLE -> lentAccent
+                        }
+                        val dotColor = when (filter) {
+                            OverviewTypeFilter.ALL -> skyAccent
+                            OverviewTypeFilter.EXPENSE -> expenseHighlight
+                            OverviewTypeFilter.INCOME -> incomeHighlight
+                            OverviewTypeFilter.PEOPLE -> lentHighlight
+                        }
+                        LiquidGlassFilterChip(
+                            selected = isSelected,
+                            onClick = { onTypeFilterChange(filter) },
+                            accentColor = chipAccent,
+                            idleBgColor = cardBg,
+                            modifier = Modifier.testTag("overview_type_filter_${filter.name.lowercase()}")
+                        ) {
+                            if (filter != OverviewTypeFilter.ALL) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) Color.White else dotColor)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = filter.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // 6. Transactions List or Refined Empty State
-        if (uiState.filteredTransactions.isEmpty()) {
+        // 6. Date-Grouped Sticky Header Transactions List or Refined Empty State
+        if (groupedTransactions.isEmpty()) {
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -582,7 +695,7 @@ fun OverviewScreen(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Text(
-                            text = if (uiState.searchQuery.isNotBlank()) "No matching entries" else "No entries yet",
+                            text = if (hasActiveFilters) "No matching entries" else "No entries yet",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -591,8 +704,8 @@ fun OverviewScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = if (uiState.searchQuery.isNotBlank()) {
-                                "Try a different keyword or clear the search filter."
+                            text = if (hasActiveFilters) {
+                                "Try a different keyword or reset your active filters."
                             } else {
                                 "Record your expenses, income, or money given to people to see your activity here."
                             },
@@ -603,50 +716,271 @@ fun OverviewScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        FrostedGlassButton(
-                            onClick = onAddTransactionClick,
-                            accentColor = actionBlue,
-                            contentColor = Color.White,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                            modifier = Modifier
-                                .height(46.dp)
-                                .testTag("empty_add_entry_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Add First Entry",
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (hasActiveFilters) {
+                            FrostedGlassButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSearchChange("")
+                                    onTypeFilterChange(OverviewTypeFilter.ALL)
+                                    onAccountFilterChange(null)
+                                },
+                                accentColor = skyAccent,
+                                contentColor = Color.White,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .height(46.dp)
+                                    .testTag("clear_overview_filters_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Clear Filters",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            FrostedGlassButton(
+                                onClick = onAddTransactionClick,
+                                accentColor = actionBlue,
+                                contentColor = Color.White,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .height(46.dp)
+                                    .testTag("empty_add_entry_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Add First Entry",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
         } else {
-            items(
-                items = uiState.filteredTransactions,
-                key = { it.id }
-            ) { tx ->
-                SwipeToDeleteContainer(
-                    onRequestDelete = { onDeleteTransaction(tx) }
-                ) {
-                    TransactionItemCard(
-                        transaction = tx,
-                        accounts = accountsRaw,
+            groupedTransactions.forEach { group ->
+                stickyHeader(key = "date_header_${group.dayKey}") {
+                    OverviewDateStickyHeader(
+                        label = group.label,
+                        isToday = group.isToday,
+                        entryCount = group.transactions.size,
+                        dailyNet = group.dailyNet,
                         currencySymbol = uiState.currencySymbol,
-                        onClick = { onTransactionClick(tx) },
-                        onDelete = { onDeleteTransaction(tx) },
-                        onToggleSettled = { onToggleSettled(tx) },
-                        showDeleteButton = false
+                        currencyFormatter = currencyFormatter,
+                        hideBalances = uiState.hideBalances
                     )
+                }
+
+                items(
+                    items = group.transactions,
+                    key = { it.id }
+                ) { tx ->
+                    SwipeableTransactionContainer(
+                        isQuickActionsOpen = expandedActionTxId == tx.id,
+                        onToggleQuickActions = { open ->
+                            expandedActionTxId = if (open) tx.id else null
+                        },
+                        onSwipeDelete = {
+                            if (expandedActionTxId == tx.id) expandedActionTxId = null
+                            onDeleteTransaction(tx)
+                        },
+                        onEditClick = { onTransactionClick(tx) },
+                        onDuplicateClick = { onDuplicateTransaction(tx) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(durationMillis = 220),
+                            fadeOutSpec = tween(durationMillis = 180),
+                            placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                        )
+                    ) {
+                        TransactionItemCard(
+                            transaction = tx,
+                            accounts = accountsRaw,
+                            currencySymbol = uiState.currencySymbol,
+                            onClick = {
+                                expandedActionTxId = null
+                                onTransactionClick(tx)
+                            },
+                            onDelete = { onDeleteTransaction(tx) },
+                            onToggleSettled = { onToggleSettled(tx) },
+                            showDeleteButton = false
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+private data class TransactionDateGroup(
+    val dayKey: String,
+    val label: String,
+    val isToday: Boolean,
+    val dailyNet: Double,
+    val transactions: List<TransactionEntity>
+)
+
+private fun groupTransactionsByDate(transactions: List<TransactionEntity>): List<TransactionDateGroup> {
+    if (transactions.isEmpty()) return emptyList()
+
+    val todayCal = Calendar.getInstance()
+    val todayYear = todayCal.get(Calendar.YEAR)
+    val todayDayOfYear = todayCal.get(Calendar.DAY_OF_YEAR)
+
+    val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val yesterdayYear = yesterdayCal.get(Calendar.YEAR)
+    val yesterdayDayOfYear = yesterdayCal.get(Calendar.DAY_OF_YEAR)
+
+    val sameYearFormat = SimpleDateFormat("d MMM", Locale.getDefault())
+    val otherYearFormat = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
+    val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    val cal = Calendar.getInstance()
+    val orderedMap = LinkedHashMap<String, MutableList<TransactionEntity>>()
+    val labels = HashMap<String, Pair<String, Boolean>>()
+
+    for (tx in transactions) {
+        cal.timeInMillis = tx.timestamp
+        val key = keyFormat.format(Date(tx.timestamp))
+        val list = orderedMap.getOrPut(key) { mutableListOf() }
+        list.add(tx)
+
+        if (!labels.containsKey(key)) {
+            val txYear = cal.get(Calendar.YEAR)
+            val txDayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+            val isToday = txYear == todayYear && txDayOfYear == todayDayOfYear
+            val isYesterday = txYear == yesterdayYear && txDayOfYear == yesterdayDayOfYear
+            val label = when {
+                isToday -> "Today"
+                isYesterday -> "Yesterday"
+                txYear == todayYear -> sameYearFormat.format(Date(tx.timestamp))
+                else -> otherYearFormat.format(Date(tx.timestamp))
+            }
+            labels[key] = label to isToday
+        }
+    }
+
+    return orderedMap.map { (key, txList) ->
+        val (label, isToday) = labels[key] ?: (key to false)
+        var dailyNet = 0.0
+        for (tx in txList) {
+            when (tx.type) {
+                TransactionType.INCOME.name -> dailyNet += tx.amount
+                TransactionType.EXPENSE.name -> dailyNet -= tx.amount
+                TransactionType.LENT.name -> {
+                    if (tx.category.equals("Got from Person", ignoreCase = true)) {
+                        dailyNet += tx.amount
+                    } else {
+                        dailyNet -= tx.amount
+                    }
+                }
+            }
+        }
+        TransactionDateGroup(
+            dayKey = key,
+            label = label,
+            isToday = isToday,
+            dailyNet = dailyNet,
+            transactions = txList
+        )
+    }
+}
+
+@Composable
+private fun OverviewDateStickyHeader(
+    label: String,
+    isToday: Boolean,
+    entryCount: Int,
+    dailyNet: Double,
+    currencySymbol: String,
+    currencyFormatter: NumberFormat,
+    hideBalances: Boolean
+) {
+    val headerBg = Color(0xFF0B0F17).copy(alpha = 0.96f)
+    val skyAccent = Color(0xFF38BDF8)
+    val mutedText = Color(0xFF94A3B8)
+    val incomeHighlight = Color(0xFF69F0AE)
+    val expenseHighlight = Color(0xFFFF8A80)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(headerBg)
+            .padding(top = 6.dp, bottom = 6.dp)
+            .testTag("date_sticky_header_${label.replace(" ", "_").lowercase()}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isToday) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(skyAccent)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isToday) Color.White else Color(0xFFCBD5E1)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "$entryCount ${if (entryCount == 1) "entry" else "entries"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF64748B)
+                )
+                if (!hideBalances && abs(dailyNet) >= 0.01) {
+                    val isPositive = dailyNet > 0.0
+                    val netLabel = if (isPositive) {
+                        "+$currencySymbol${currencyFormatter.format(dailyNet)}"
+                    } else {
+                        "-$currencySymbol${currencyFormatter.format(abs(dailyNet))}"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isPositive) Color(0xFF00C853).copy(alpha = 0.14f) else Color(0xFFFF3D57).copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = netLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPositive) incomeHighlight else expenseHighlight,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.06f))
+        )
     }
 }
 

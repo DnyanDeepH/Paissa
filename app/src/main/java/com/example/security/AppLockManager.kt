@@ -34,11 +34,33 @@ class AppLockManager(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val _config = MutableStateFlow(readConfig())
+    private val _config = MutableStateFlow(readFastConfig())
     val config: StateFlow<AppLockConfig> = _config.asStateFlow()
+
+    fun isLockEnabledFast(): Boolean {
+        val hasPin = !prefs.getString(KEY_PIN_HASH, null).isNullOrEmpty() &&
+            !prefs.getString(KEY_PIN_SALT, null).isNullOrEmpty()
+        val storedBiometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+        return prefs.getBoolean(KEY_LOCK_ENABLED, false) && (hasPin || storedBiometricEnabled)
+    }
 
     fun refreshCapabilities() {
         _config.value = readConfig()
+    }
+
+    private fun readFastConfig(): AppLockConfig {
+        val hasPin = !prefs.getString(KEY_PIN_HASH, null).isNullOrEmpty() &&
+            !prefs.getString(KEY_PIN_SALT, null).isNullOrEmpty()
+        val storedBiometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+        val storedLockEnabled = prefs.getBoolean(KEY_LOCK_ENABLED, false) && (hasPin || storedBiometricEnabled)
+
+        return AppLockConfig(
+            isLockEnabled = storedLockEnabled,
+            isBiometricEnabled = storedBiometricEnabled,
+            hasPinConfigured = hasPin,
+            isDeviceAuthAvailable = storedBiometricEnabled,
+            isBiometricHardwareAvailable = storedBiometricEnabled
+        )
     }
 
     private fun readConfig(): AppLockConfig {
