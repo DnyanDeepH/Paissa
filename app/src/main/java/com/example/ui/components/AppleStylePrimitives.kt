@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val RollingNumberEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+private val SwipeCardShape = RoundedCornerShape(16.dp)
+private val QuickActionBtnShape = RoundedCornerShape(13.dp)
 
 /**
  * Full-precision Double rolling counter animation (Apple Card / Wallet style).
@@ -208,15 +210,17 @@ fun AppleHeroCard(
         label = "hero_ambient_color"
     )
 
-    val shape = RoundedCornerShape(cornerRadius)
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.24f),
-            animatedAmbient.copy(alpha = 0.26f),
-            Color.White.copy(alpha = 0.08f),
-            Color.White.copy(alpha = 0.05f)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val rimBrush = remember(animatedAmbient) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.24f),
+                animatedAmbient.copy(alpha = 0.26f),
+                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = 0.05f)
+            )
         )
-    )
+    }
 
     Box(
         modifier = modifier
@@ -418,18 +422,19 @@ fun SwipeToDeleteContainer(
         }
     }
 
-    val iconScale by animateFloatAsState(
-        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.15f else 0.90f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "swipe_delete_icon_scale"
-    )
-
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
         enableDismissFromEndToStart = true,
         modifier = modifier.fillMaxWidth(),
         backgroundContent = {
+            if (!isSwipingLeft) return@SwipeToDismissBox
+
+            val iconScale by animateFloatAsState(
+                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.15f else 0.90f,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                label = "swipe_delete_icon_scale"
+            )
             val bgColor by animateColorAsState(
                 targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
                     Color(0xFFFF3D57)
@@ -442,30 +447,28 @@ fun SwipeToDeleteContainer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (isSwipingLeft) bgColor else Color.Transparent)
+                    .clip(SwipeCardShape)
+                    .background(bgColor)
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
-                if (isSwipingLeft) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.scale(iconScale)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Delete",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Delete",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.scale(iconScale)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Delete",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
                 }
             }
         },
@@ -540,17 +543,6 @@ fun SwipeableTransactionContainer(
         }
     }
 
-    val deleteScale by animateFloatAsState(
-        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.14f else 0.90f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "swipe_left_scale"
-    )
-    val actionScale by animateFloatAsState(
-        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) 1.14f else 0.90f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "swipe_right_scale"
-    )
-
     Column(modifier = modifier.fillMaxWidth()) {
         SwipeToDismissBox(
             state = dismissState,
@@ -558,41 +550,31 @@ fun SwipeableTransactionContainer(
             enableDismissFromEndToStart = true,
             modifier = Modifier.fillMaxWidth(),
             backgroundContent = {
-                val leftBg by animateColorAsState(
-                    targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
-                        Color(0xFFFF3D57)
-                    } else {
-                        Color(0xFF991B2D)
-                    },
-                    animationSpec = tween(durationMillis = 150),
-                    label = "swipe_left_bg"
-                )
-                val rightBg by animateColorAsState(
-                    targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) {
-                        Color(0xFF0284C7)
-                    } else {
-                        Color(0xFF0C4A6E)
-                    },
-                    animationSpec = tween(durationMillis = 150),
-                    label = "swipe_right_bg"
-                )
+                if (!isSwipingLeft && !isSwipingRight) return@SwipeToDismissBox
 
-                val bgColor = when {
-                    isSwipingLeft -> leftBg
-                    isSwipingRight -> rightBg
-                    else -> Color.Transparent
-                }
-                val alignment = if (isSwipingRight) Alignment.CenterStart else Alignment.CenterEnd
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(bgColor)
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = alignment
-                ) {
-                    if (isSwipingLeft) {
+                if (isSwipingLeft) {
+                    val leftBg by animateColorAsState(
+                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                            Color(0xFFFF3D57)
+                        } else {
+                            Color(0xFF991B2D)
+                        },
+                        animationSpec = tween(durationMillis = 150),
+                        label = "swipe_left_bg"
+                    )
+                    val deleteScale by animateFloatAsState(
+                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.14f else 0.90f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                        label = "swipe_left_scale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(SwipeCardShape)
+                            .background(leftBg)
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -611,7 +593,30 @@ fun SwipeableTransactionContainer(
                                 color = Color.White
                             )
                         }
-                    } else if (isSwipingRight) {
+                    }
+                } else {
+                    val rightBg by animateColorAsState(
+                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) {
+                            Color(0xFF0284C7)
+                        } else {
+                            Color(0xFF0C4A6E)
+                        },
+                        animationSpec = tween(durationMillis = 150),
+                        label = "swipe_right_bg"
+                    )
+                    val actionScale by animateFloatAsState(
+                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) 1.14f else 0.90f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                        label = "swipe_right_scale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(SwipeCardShape)
+                            .background(rightBg)
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -661,7 +666,7 @@ fun SwipeableTransactionContainer(
                     },
                     accentColor = Color(0xFF0284C7),
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(13.dp),
+                    shape = QuickActionBtnShape,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -689,7 +694,7 @@ fun SwipeableTransactionContainer(
                     },
                     accentColor = Color(0xFF059669),
                     contentColor = Color.White,
-                    shape = RoundedCornerShape(13.dp),
+                    shape = QuickActionBtnShape,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)

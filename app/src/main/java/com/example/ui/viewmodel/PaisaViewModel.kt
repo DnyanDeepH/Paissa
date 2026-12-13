@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.DeletedTransactionEntity
 import com.example.data.local.entity.RecurringEntryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.DefaultCategories
@@ -82,9 +83,10 @@ class PaisaViewModel(
         repository.allAccounts,
         repository.allTransactions,
         repository.allRecurringEntries,
+        repository.allDeletedTransactions,
         settingsFlow
-    ) { accounts, tx, recurring, settings ->
-        CoreLedgerBundle(accounts, tx, recurring, settings)
+    ) { accounts, tx, recurring, deletedTx, settings ->
+        CoreLedgerBundle(accounts, tx, recurring, deletedTx, settings)
     }
 
     val uiState: StateFlow<PaisaUiState> = combine(
@@ -113,6 +115,7 @@ class PaisaViewModel(
         val accounts = bundle.accounts
         val allTx = bundle.transactions
         val recurringEntries = bundle.recurringEntries
+        val deletedTransactions = bundle.deletedTransactions
         val settings = bundle.settings
         val cal = params[1] as Calendar
         val tab = params[2] as PaisaTab
@@ -359,6 +362,7 @@ class PaisaViewModel(
             currentMonthTransactions = currentMonthTx,
             filteredTransactions = filtered,
             recurringEntries = recurringEntries,
+            deletedTransactions = deletedTransactions,
             totalNetWorth = totalNetWorth,
             monthlyTotalIncome = monthlyIncome,
             monthlyTotalExpense = monthlyExpense,
@@ -550,10 +554,34 @@ class PaisaViewModel(
         context?.let { PaisaWidgetProvider.updateAllWidgets(it) }
     }
 
+    private fun buildDeletedHistoryEntity(
+        tx: TransactionEntity,
+        accountNames: Map<Long, String>,
+        deletedAt: Long = System.currentTimeMillis()
+    ): DeletedTransactionEntity {
+        return DeletedTransactionEntity(
+            originalTransactionId = tx.id,
+            accountId = tx.accountId,
+            accountName = accountNames[tx.accountId] ?: "Account",
+            toAccountId = tx.toAccountId,
+            toAccountName = tx.toAccountId?.let { accountNames[it] ?: "Account" },
+            amount = tx.amount,
+            type = tx.type,
+            category = tx.category,
+            note = tx.note,
+            timestamp = tx.timestamp,
+            personName = tx.personName,
+            isSettled = tx.isSettled,
+            deletedAt = deletedAt
+        )
+    }
+
     fun confirmDeleteTransaction() {
         val tx = _transactionPendingDelete.value
         if (tx != null) {
             viewModelScope.launch {
+                val accountNames = repository.getAllAccountsSnapshot().associate { it.id to it.name }
+                repository.insertDeletedTransaction(buildDeletedHistoryEntity(tx, accountNames))
                 repository.deleteTransaction(tx)
                 _transactionPendingDelete.value = null
                 notifyWidgets()
@@ -586,6 +614,8 @@ class PaisaViewModel(
 
     fun deleteTransactionWithUndo(transaction: TransactionEntity) {
         viewModelScope.launch {
+            val accountNames = repository.getAllAccountsSnapshot().associate { it.id to it.name }
+            val historyId = repository.insertDeletedTransaction(buildDeletedHistoryEntity(transaction, accountNames))
             repository.deleteTransaction(transaction)
             notifyWidgets()
             val label = when (transaction.type) {
@@ -597,7 +627,8 @@ class PaisaViewModel(
                 UndoBannerState(
                     message = "Deleted $label • ${formatUndoAmount(transaction.amount)}",
                     actionType = UndoActionType.DELETED,
-                    deletedTransaction = transaction
+                    deletedTransaction = transaction,
+                    deletedHistoryId = historyId.takeIf { it > 0L }
                 )
             )
         }
@@ -635,12 +666,21 @@ class PaisaViewModel(
                 UndoActionType.DELETED -> {
                     banner.deletedTransaction?.let { tx ->
                         repository.insertTransaction(tx)
+                        banner.deletedHistoryId?.let { histId ->
+                            repository.deleteDeletedHistoryItem(histId)
+                        }
                         notifyWidgets()
                     }
                 }
                 UndoActionType.DUPLICATED -> {
                     banner.duplicatedTransactionId?.let { newId ->
                         repository.deleteTransactionById(newId)
+                        notifyWidgets()
+                    }
+                }
+                UndoActionType.SETTLED -> {
+                    banner.settledTransactionId?.let { settleId ->
+                        repository.deleteTransactionById(settleId)
                         notifyWidgets()
                     }
                 }
@@ -672,27 +712,44 @@ class PaisaViewModel(
                     ?: uiState.value.accounts.firstOrNull()?.account?.id
                     ?: 1L
                 val isYouGot = diff > 0
+                val settledAmount = kotlin.math.abs(diff)
+                val settledName = person.personName.trim()
                 val settleTx = TransactionEntity(
                     accountId = defaultAccountId,
-                    amount = kotlin.math.abs(diff),
+                    amount = settledAmount,
                     type = TransactionType.LENT.name,
                     category = if (isYouGot) "Got from Person" else "Gave to Person",
                     note = "Settled balance",
                     timestamp = System.currentTimeMillis(),
-                    personName = person.personName.trim(),
+                    personName = settledName,
                     isSettled = true
                 )
-                repository.insertTransaction(settleTx)
+                val settleId = repository.insertTransaction(settleTx)
                 notifyWidgets()
+                showUndoBanner(
+                    UndoBannerState(
+                        message = "Settled $settledName • ${formatUndoAmount(settledAmount)}",
+                        actionType = UndoActionType.SETTLED,
+                        settledTransactionId = settleId
+                    )
+                )
             }
         }
     }
 
     fun deletePerson(personName: String) {
         viewModelScope.launch {
-            val personTx = uiState.value.allTransactions.filter {
+            val allTx = repository.getAllTransactionsSnapshot()
+            val accountNames = repository.getAllAccountsSnapshot().associate { it.id to it.name }
+            val personTx = allTx.filter {
                 it.type == TransactionType.LENT.name &&
                 it.personName?.trim().equals(personName.trim(), ignoreCase = true)
+            }
+            val now = System.currentTimeMillis()
+            if (personTx.isNotEmpty()) {
+                repository.insertDeletedTransactions(
+                    personTx.map { buildDeletedHistoryEntity(it, accountNames, deletedAt = now) }
+                )
             }
             personTx.forEach {
                 repository.deleteTransaction(it)
@@ -799,8 +856,69 @@ class PaisaViewModel(
 
     fun deleteAccount(account: AccountEntity) {
         viewModelScope.launch {
+            val allAccounts = repository.getAllAccountsSnapshot()
+            val accountNames = allAccounts.associate { it.id to it.name }
+            val affectedTx = repository.getAllTransactionsSnapshot().filter {
+                it.accountId == account.id || it.toAccountId == account.id
+            }
+            val now = System.currentTimeMillis()
+            if (affectedTx.isNotEmpty()) {
+                repository.insertDeletedTransactions(
+                    affectedTx.map { buildDeletedHistoryEntity(it, accountNames, deletedAt = now) }
+                )
+            }
             repository.deleteAccount(account)
             notifyWidgets()
+        }
+    }
+
+    fun restoreDeletedTransaction(item: DeletedTransactionEntity) {
+        viewModelScope.launch {
+            var currentAccounts = repository.getAllAccountsSnapshot()
+            if (currentAccounts.isEmpty()) {
+                repository.ensureDefaultAccountsExist()
+                currentAccounts = repository.getAllAccountsSnapshot()
+            }
+            val accountIds = currentAccounts.map { it.id }.toSet()
+            val fallbackAccountId = settingsFlow.value.defaultAccountId?.takeIf { it in accountIds }
+                ?: currentAccounts.firstOrNull()?.id
+                ?: return@launch
+
+            val targetAccountId = if (item.accountId in accountIds) item.accountId else fallbackAccountId
+            val targetToAccountId = if (item.type == TransactionType.TRANSFER.name) {
+                item.toAccountId?.takeIf { it in accountIds && it != targetAccountId }
+                    ?: currentAccounts.firstOrNull { it.id != targetAccountId }?.id
+            } else {
+                null
+            }
+
+            val restoredTx = TransactionEntity(
+                id = 0L,
+                accountId = targetAccountId,
+                toAccountId = targetToAccountId,
+                amount = item.amount,
+                type = item.type,
+                category = item.category,
+                note = item.note,
+                timestamp = item.timestamp,
+                personName = item.personName,
+                isSettled = item.isSettled
+            )
+            repository.insertTransaction(restoredTx)
+            repository.deleteDeletedHistoryItem(item.historyId)
+            notifyWidgets()
+        }
+    }
+
+    fun permanentlyDeleteHistoryItem(historyId: Long) {
+        viewModelScope.launch {
+            repository.deleteDeletedHistoryItem(historyId)
+        }
+    }
+
+    fun clearDeletedHistory() {
+        viewModelScope.launch {
+            repository.clearDeletedHistory()
         }
     }
 
@@ -1056,6 +1174,7 @@ private data class CoreLedgerBundle(
     val accounts: List<AccountEntity>,
     val transactions: List<TransactionEntity>,
     val recurringEntries: List<RecurringEntryEntity>,
+    val deletedTransactions: List<DeletedTransactionEntity>,
     val settings: PaisaSettings
 )
 

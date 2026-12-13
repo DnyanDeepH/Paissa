@@ -8,10 +8,12 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
+import com.example.data.local.dao.DeletedTransactionDao
 import com.example.data.local.dao.RecurringEntryDao
 import com.example.data.local.dao.TransactionDao
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
+import com.example.data.local.entity.DeletedTransactionEntity
 import com.example.data.local.entity.RecurringEntryEntity
 import com.example.data.local.entity.TransactionEntity
 
@@ -20,9 +22,10 @@ import com.example.data.local.entity.TransactionEntity
         AccountEntity::class,
         TransactionEntity::class,
         BudgetEntity::class,
-        RecurringEntryEntity::class
+        RecurringEntryEntity::class,
+        DeletedTransactionEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun budgetDao(): BudgetDao
     abstract fun recurringEntryDao(): RecurringEntryDao
+    abstract fun deletedTransactionDao(): DeletedTransactionDao
 
     companion object {
         @Volatile
@@ -56,6 +60,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `deleted_transactions` (
+                        `historyId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `originalTransactionId` INTEGER NOT NULL,
+                        `accountId` INTEGER NOT NULL,
+                        `accountName` TEXT NOT NULL,
+                        `toAccountId` INTEGER,
+                        `toAccountName` TEXT,
+                        `amount` REAL NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `personName` TEXT,
+                        `isSettled` INTEGER NOT NULL,
+                        `deletedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_deleted_transactions_deletedAt` ON `deleted_transactions` (`deletedAt`)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -63,7 +95,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "paisa_expense_database.db"
                 )
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

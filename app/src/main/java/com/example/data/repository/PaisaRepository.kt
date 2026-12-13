@@ -2,10 +2,12 @@ package com.example.data.repository
 
 import com.example.data.local.dao.AccountDao
 import com.example.data.local.dao.BudgetDao
+import com.example.data.local.dao.DeletedTransactionDao
 import com.example.data.local.dao.RecurringEntryDao
 import com.example.data.local.dao.TransactionDao
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.BudgetEntity
+import com.example.data.local.entity.DeletedTransactionEntity
 import com.example.data.local.entity.RecurringEntryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.AccountType
@@ -20,12 +22,15 @@ class PaisaRepository(
     private val accountDao: AccountDao,
     private val transactionDao: TransactionDao,
     private val budgetDao: BudgetDao,
-    private val recurringEntryDao: RecurringEntryDao? = null
+    private val recurringEntryDao: RecurringEntryDao? = null,
+    private val deletedTransactionDao: DeletedTransactionDao? = null
 ) {
     val allAccounts: Flow<List<AccountEntity>> = accountDao.getAllAccounts()
     val allTransactions: Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
     val allRecurringEntries: Flow<List<RecurringEntryEntity>> =
         recurringEntryDao?.getAllRecurringEntries() ?: flowOf(emptyList())
+    val allDeletedTransactions: Flow<List<DeletedTransactionEntity>> =
+        deletedTransactionDao?.getAllDeletedTransactions() ?: flowOf(emptyList())
 
     fun getTransactionsBetween(startTime: Long, endTime: Long): Flow<List<TransactionEntity>> {
         return transactionDao.getTransactionsBetween(startTime, endTime)
@@ -85,6 +90,24 @@ class PaisaRepository(
 
     suspend fun deleteRecurringEntry(entry: RecurringEntryEntity) = withContext(Dispatchers.IO) {
         recurringEntryDao?.deleteRecurringEntry(entry)
+    }
+
+    suspend fun insertDeletedTransaction(item: DeletedTransactionEntity): Long = withContext(Dispatchers.IO) {
+        deletedTransactionDao?.insertDeletedTransaction(item) ?: 0L
+    }
+
+    suspend fun insertDeletedTransactions(items: List<DeletedTransactionEntity>) = withContext(Dispatchers.IO) {
+        if (items.isNotEmpty()) {
+            deletedTransactionDao?.insertDeletedTransactions(items)
+        }
+    }
+
+    suspend fun deleteDeletedHistoryItem(historyId: Long) = withContext(Dispatchers.IO) {
+        deletedTransactionDao?.deleteByHistoryId(historyId)
+    }
+
+    suspend fun clearDeletedHistory() = withContext(Dispatchers.IO) {
+        deletedTransactionDao?.clearAll()
     }
 
     suspend fun getAllRecurringEntriesSnapshot(): List<RecurringEntryEntity> = withContext(Dispatchers.IO) {
@@ -152,6 +175,7 @@ class PaisaRepository(
         accountDao.clearAccounts()
         budgetDao.clearBudgets()
         recurringEntryDao?.clearRecurringEntries()
+        deletedTransactionDao?.clearAll()
         ensureDefaultAccountsExist()
     }
 

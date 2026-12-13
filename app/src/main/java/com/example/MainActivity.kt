@@ -32,7 +32,8 @@ class MainActivity : FragmentActivity() {
             accountDao = database.accountDao(),
             transactionDao = database.transactionDao(),
             budgetDao = database.budgetDao(),
-            recurringEntryDao = database.recurringEntryDao()
+            recurringEntryDao = database.recurringEntryDao(),
+            deletedTransactionDao = database.deletedTransactionDao()
         )
     }
     private val viewModel by viewModels<PaisaViewModel> {

@@ -70,9 +70,8 @@ import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.ui.viewmodel.PersonWithDebts
+import com.example.util.FormatCache
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -314,7 +313,7 @@ fun PeopleScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Executive People Ledger Summary Card
-        item {
+        item(key = "people_summary_card", contentType = "summary_card") {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = cardBg,
@@ -434,7 +433,7 @@ fun PeopleScreen(
         }
 
         // 2. People Section Header
-        item {
+        item(key = "people_section_header", contentType = "section_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -466,7 +465,7 @@ fun PeopleScreen(
 
         // 3. Sliding Apple-Style Liquid Glass Filter Track (All | Pending | Settled)
         if (uiState.peopleList.isNotEmpty()) {
-            item {
+            item(key = "people_filter_bar", contentType = "filter_bar") {
                 val filterHaptic = LocalHapticFeedback.current
                 val filterItems = remember {
                     listOf(
@@ -505,7 +504,7 @@ fun PeopleScreen(
 
         // 4. Empty State or Person Cards
         if (uiState.peopleList.isEmpty()) {
-            item {
+            item(key = "people_empty_state", contentType = "empty_state") {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = cardBg,
@@ -586,7 +585,7 @@ fun PeopleScreen(
                 }
             }
         } else if (filteredPeople.isEmpty()) {
-            item {
+            item(key = "people_filter_empty", contentType = "empty_filter") {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cardBg,
@@ -610,7 +609,8 @@ fun PeopleScreen(
         } else {
             items(
                 items = filteredPeople,
-                key = { it.personName }
+                key = { it.personName },
+                contentType = { "person_card" }
             ) { person ->
                 val initialChar = person.personName.firstOrNull()?.uppercase() ?: "?"
                 val avatarColor = remember(person.personName) {
@@ -885,6 +885,9 @@ private fun PersonRecordDetailPage(
         avatarColors[idx]
     }
     val initialChar = person.personName.firstOrNull()?.uppercase() ?: "?"
+    val accountNameMap = remember(accounts) {
+        accounts.associate { it.id to it.name }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -899,7 +902,7 @@ private fun PersonRecordDetailPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Person Profile Header Bar
-        item {
+        item(key = "person_profile_header", contentType = "profile_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1002,7 +1005,7 @@ private fun PersonRecordDetailPage(
         }
 
         // 2. Midnight Slate Net Summary Card
-        item {
+        item(key = "person_net_summary", contentType = "net_summary") {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = cardBg,
@@ -1100,7 +1103,7 @@ private fun PersonRecordDetailPage(
         }
 
         // 3. Prominent "You Gave" & "You Got" Liquid Glass Action Pills
-        item {
+        item(key = "person_action_pills", contentType = "action_pills") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1156,7 +1159,7 @@ private fun PersonRecordDetailPage(
         }
 
         // 4. Ledger History Header
-        item {
+        item(key = "person_history_header", contentType = "section_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1189,7 +1192,8 @@ private fun PersonRecordDetailPage(
         // 5. Records List
         items(
             items = person.transactions,
-            key = { it.id }
+            key = { it.id },
+            contentType = { "person_record_card" }
         ) { tx ->
             val isGotEntry = tx.category.equals("Got from Person", ignoreCase = true)
             val entryAccent = if (isGotEntry) gotAccent else gaveAccent
@@ -1197,11 +1201,9 @@ private fun PersonRecordDetailPage(
             val entryLabel = if (isGotEntry) "YOU GOT" else "YOU GAVE"
 
             val dateStr = remember(tx.timestamp) {
-                SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(tx.timestamp))
+                FormatCache.formatTxTimeFull(tx.timestamp)
             }
-            val accountName = remember(tx.accountId, accounts) {
-                accounts.firstOrNull { it.id == tx.accountId }?.name ?: "Account"
-            }
+            val accountName = accountNameMap[tx.accountId] ?: "Account"
 
             Surface(
                 shape = RoundedCornerShape(16.dp),

@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.data.local.entity.AccountEntity
+import com.example.data.local.entity.DeletedTransactionEntity
 import com.example.data.local.entity.RecurringEntryEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.CategoryItem
@@ -56,7 +57,8 @@ data class PersonWithDebts(
 
 enum class UndoActionType {
     DELETED,
-    DUPLICATED
+    DUPLICATED,
+    SETTLED
 }
 
 data class UndoBannerState(
@@ -64,7 +66,9 @@ data class UndoBannerState(
     val message: String,
     val actionType: UndoActionType,
     val deletedTransaction: TransactionEntity? = null,
-    val duplicatedTransactionId: Long? = null
+    val deletedHistoryId: Long? = null,
+    val duplicatedTransactionId: Long? = null,
+    val settledTransactionId: Long? = null
 )
 
 data class PaisaUiState(
@@ -73,6 +77,7 @@ data class PaisaUiState(
     val currentMonthTransactions: List<TransactionEntity> = emptyList(),
     val filteredTransactions: List<TransactionEntity> = emptyList(),
     val recurringEntries: List<RecurringEntryEntity> = emptyList(),
+    val deletedTransactions: List<DeletedTransactionEntity> = emptyList(),
     val totalNetWorth: Double = 0.0,
     val monthlyTotalIncome: Double = 0.0,
     val monthlyTotalExpense: Double = 0.0,

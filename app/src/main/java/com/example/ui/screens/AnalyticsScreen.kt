@@ -103,14 +103,10 @@ fun AnalyticsScreen(
     val expenseHighlight = Color(0xFFFF8A80)
     val skyAccent = Color(0xFF38BDF8)
 
-    // Real derived financial metrics from uiState + smooth rolling counters
+    // Real derived financial metrics from uiState
     val income = uiState.monthlyTotalIncome
     val expense = uiState.monthlyTotalExpense
     val netFlow = uiState.monthlyNetSavings
-
-    val animIncome = rememberAnimatedDouble(income)
-    val animExpense = rememberAnimatedDouble(expense)
-    val animNetFlow = rememberAnimatedDouble(netFlow)
 
     val savingsRatePct = remember(income, expense) {
         if (income > 0.0) (((income - expense) / income) * 100.0).toInt() else null
@@ -138,8 +134,6 @@ fun AnalyticsScreen(
             expense / days
         }
     }
-    val animDailyAverage = rememberAnimatedDouble(dailyAverageSpend)
-
     val topCategory = uiState.categorySpendings.firstOrNull()
 
     LazyColumn(
@@ -155,7 +149,7 @@ fun AnalyticsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Calendar / Date & Month Selector Bar
-        item {
+        item(key = "analytics_calendar_bar", contentType = "calendar_bar") {
             LiquidGlassCalendarNavBar(
                 displayLabel = uiState.selectedMonthDisplayName,
                 onPreviousClick = onPreviousMonth,
@@ -166,7 +160,10 @@ fun AnalyticsScreen(
         }
 
         // 2. Apple Card-Style Executive Cash Flow Summary Card
-        item {
+        item(key = "analytics_cashflow_hero", contentType = "cashflow_hero") {
+            val animIncome = rememberAnimatedDouble(income)
+            val animExpense = rememberAnimatedDouble(expense)
+            val animNetFlow = rememberAnimatedDouble(netFlow)
             val cashFlowAmbient = when {
                 netFlow > 0.0 -> incomeGreen
                 netFlow < 0.0 -> expenseRed
@@ -309,7 +306,8 @@ fun AnalyticsScreen(
         }
 
         // 3. Key Insights 2-Column Metric Cards
-        item {
+        item(key = "analytics_insights_row", contentType = "insights_row") {
+            val animDailyAverage = rememberAnimatedDouble(dailyAverageSpend)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -436,7 +434,7 @@ fun AnalyticsScreen(
         }
 
         // 4. Spending by Category Chart Card
-        item {
+        item(key = "analytics_donut_chart", contentType = "donut_chart") {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = cardBg,
@@ -482,7 +480,7 @@ fun AnalyticsScreen(
         }
 
         // 5. Weekly 7-Day Spending Bar Chart Card
-        item {
+        item(key = "analytics_weekly_bar", contentType = "weekly_bar") {
             PaisaWeeklyBarChart(
                 trends = uiState.weeklyDailyTrends,
                 currencySymbol = uiState.currencySymbol,
@@ -491,7 +489,7 @@ fun AnalyticsScreen(
         }
 
         // 6. Category Ranking Header
-        item {
+        item(key = "analytics_ranking_header", contentType = "section_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -523,7 +521,7 @@ fun AnalyticsScreen(
 
         // 7. Ranked Category List or Clean Empty State
         if (uiState.categorySpendings.isEmpty()) {
-            item {
+            item(key = "analytics_empty_categories", contentType = "empty_state") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -568,7 +566,11 @@ fun AnalyticsScreen(
                 }
             }
         } else {
-            itemsIndexed(uiState.categorySpendings) { index, cat ->
+            itemsIndexed(
+                items = uiState.categorySpendings,
+                key = { _, cat -> cat.categoryName },
+                contentType = { _, _ -> "category_ranking_card" }
+            ) { index, cat ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -41,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -125,89 +124,24 @@ fun PaisaApp(
         PaisaTab.ACCOUNTS -> if (uiState.showSettingsScreen) "App Settings" else "Accounts & Wallets"
     }
 
-    // Scroll-aware header collapse & auto-hiding FAB state shared cleanly across all tabs
-    var scrollOffsetPx by remember { mutableFloatStateOf(0f) }
-    var directionalDeltaPx by remember { mutableFloatStateOf(0f) }
-    var isFabVisible by remember { mutableStateOf(true) }
+    // Scroll-aware header collapse & auto-hiding FAB tracker:
+    // Keeps per-pixel scroll deltas in plain fields (zero Compose state writes per frame)
+    // and only toggles two booleans when thresholds are actually crossed.
+    val scrollTracker = remember { PaisaScrollTracker() }
 
     LaunchedEffect(uiState.currentTab, uiState.showSettingsScreen, uiState.selectedPersonForRecord) {
-        scrollOffsetPx = 0f
-        directionalDeltaPx = 0f
-        isFabVisible = true
+        scrollTracker.reset()
     }
-
-    val nestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                val dy = consumed.y
-                if (dy != 0f) {
-                    scrollOffsetPx = (scrollOffsetPx - dy).coerceAtLeast(0f)
-                    if (scrollOffsetPx <= 24f) {
-                        isFabVisible = true
-                        directionalDeltaPx = 0f
-                    } else {
-                        // Reset accumulator when scroll direction reverses
-                        if ((dy < 0f && directionalDeltaPx > 0f) || (dy > 0f && directionalDeltaPx < 0f)) {
-                            directionalDeltaPx = 0f
-                        }
-                        directionalDeltaPx += dy
-                        if (directionalDeltaPx < -28f && scrollOffsetPx > 64f) {
-                            isFabVisible = false
-                            directionalDeltaPx = 0f
-                        } else if (directionalDeltaPx > 16f) {
-                            isFabVisible = true
-                            directionalDeltaPx = 0f
-                        }
-                    }
-                } else if (available.y > 4f) {
-                    // User pulled down at top overscroll — snap back to expanded header & visible FAB
-                    scrollOffsetPx = 0f
-                    directionalDeltaPx = 0f
-                    isFabVisible = true
-                }
-                return Offset.Zero
-            }
-        }
-    }
-
-    val isHeaderCollapsed = scrollOffsetPx > 32f
-    val headerFrostAlpha by animateFloatAsState(
-        targetValue = if (isHeaderCollapsed) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "header_frost_veil"
-    )
-
-    val showFabNow = isFabVisible && uiState.undoBanner == null
-    val fabScale by animateFloatAsState(
-        targetValue = if (showFabNow) 1f else 0.56f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 430f),
-        label = "auto_hide_fab_scale"
-    )
-    val fabAlpha by animateFloatAsState(
-        targetValue = if (showFabNow) 1f else 0f,
-        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-        label = "auto_hide_fab_alpha"
-    )
-    val fabTuckPx = with(LocalDensity.current) { 26.dp.toPx() }
-    val fabTranslationY by animateFloatAsState(
-        targetValue = if (showFabNow) 0f else fabTuckPx,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "auto_hide_fab_y"
-    )
 
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(nestedScrollConnection),
+                .nestedScroll(scrollTracker),
             topBar = {
-                CollapsingFrostedTopBar(
+                ScrollAwareTopBar(
                     subtitle = topBarSubtitle,
-                    isCollapsed = isHeaderCollapsed,
+                    isCollapsedProvider = { scrollTracker.isHeaderCollapsed },
                     onExportPdfClick = { viewModel.openExportPdfDialog() }
                 )
             },
@@ -221,44 +155,13 @@ fun PaisaApp(
                 if (uiState.currentTab == PaisaTab.ACCOUNTS && uiState.showSettingsScreen) {
                     // Keep Settings uncluttered without floating overlay button
                 } else {
-                    Box(
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = fabScale
-                            scaleY = fabScale
-                            alpha = fabAlpha
-                            translationY = fabTranslationY
-                        }
-                    ) {
-                        if (uiState.currentTab == PaisaTab.PEOPLE) {
-                            FrostedGlassFab(
-                                onClick = {
-                                    if (showFabNow) viewModel.openAddNewPersonDialog()
-                                },
-                                modifier = Modifier.testTag("add_person_fab")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PersonAdd,
-                                    contentDescription = "Add Person",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        } else {
-                            FrostedGlassFab(
-                                onClick = {
-                                    if (showFabNow) viewModel.openAddTransactionSheet()
-                                },
-                                modifier = Modifier.testTag("add_transaction_fab")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Transaction",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                    }
+                    ScrollAwareAutoHidingFab(
+                        isPeopleTab = uiState.currentTab == PaisaTab.PEOPLE,
+                        isFabVisibleProvider = { scrollTracker.isFabVisible },
+                        hasUndoBanner = uiState.undoBanner != null,
+                        onAddPersonClick = { viewModel.openAddNewPersonDialog() },
+                        onAddTransactionClick = { viewModel.openAddTransactionSheet() }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -383,6 +286,9 @@ fun PaisaApp(
                             onExportBackupJson = { uri, cb -> viewModel.exportBackupJson(uri, cb) },
                             onImportBackupJson = { uri, cb -> viewModel.importBackupJson(uri, cb) },
                             onExportCsv = { uri, cb -> viewModel.exportCsv(uri, cb) },
+                            onRestoreDeletedTransaction = { viewModel.restoreDeletedTransaction(it) },
+                            onPermanentlyDeleteHistoryItem = { viewModel.permanentlyDeleteHistoryItem(it) },
+                            onClearDeletedHistory = { viewModel.clearDeletedHistory() },
                             onClearAllData = { viewModel.clearAllData() }
                         )
                     } else {
@@ -400,23 +306,10 @@ fun PaisaApp(
         }
 
                 // Subtle Frosted Top Edge Scrim Veil while content scrolls underneath the header
-                if (headerFrostAlpha > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(18.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0xFF0B0F17).copy(alpha = 0.72f * headerFrostAlpha),
-                                        Color(0xFF0B0F17).copy(alpha = 0.24f * headerFrostAlpha),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-                }
+                ScrollAwareTopFrostVeil(
+                    isCollapsedProvider = { scrollTracker.isHeaderCollapsed },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
 
@@ -624,6 +517,169 @@ fun PaisaApp(
                 uiState = uiState,
                 onDismiss = { viewModel.closeExportPdfDialog() }
             )
+        }
+    }
+}
+
+private val TopFrostVeilBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xFF0B0F17).copy(alpha = 0.72f),
+        Color(0xFF0B0F17).copy(alpha = 0.24f),
+        Color.Transparent
+    )
+)
+
+/**
+ * Zero-allocation NestedScrollConnection that tracks scroll offset and direction in plain
+ * non-state fields and only mutates two Compose booleans when thresholds are actually crossed,
+ * completely eliminating per-frame root recompositions during scrolling.
+ */
+private class PaisaScrollTracker : NestedScrollConnection {
+    private var scrollOffsetPx: Float = 0f
+    private var directionalDeltaPx: Float = 0f
+
+    var isHeaderCollapsed by mutableStateOf(false)
+        private set
+    var isFabVisible by mutableStateOf(true)
+        private set
+
+    fun reset() {
+        scrollOffsetPx = 0f
+        directionalDeltaPx = 0f
+        if (isHeaderCollapsed) isHeaderCollapsed = false
+        if (!isFabVisible) isFabVisible = true
+    }
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+    ): Offset {
+        val dy = consumed.y
+        if (dy != 0f) {
+            scrollOffsetPx = (scrollOffsetPx - dy).coerceAtLeast(0f)
+            val nextCollapsed = scrollOffsetPx > 32f
+            if (nextCollapsed != isHeaderCollapsed) {
+                isHeaderCollapsed = nextCollapsed
+            }
+            if (scrollOffsetPx <= 24f) {
+                if (!isFabVisible) isFabVisible = true
+                directionalDeltaPx = 0f
+            } else {
+                if ((dy < 0f && directionalDeltaPx > 0f) || (dy > 0f && directionalDeltaPx < 0f)) {
+                    directionalDeltaPx = 0f
+                }
+                directionalDeltaPx += dy
+                if (directionalDeltaPx < -28f && scrollOffsetPx > 64f) {
+                    if (isFabVisible) isFabVisible = false
+                    directionalDeltaPx = 0f
+                } else if (directionalDeltaPx > 16f) {
+                    if (!isFabVisible) isFabVisible = true
+                    directionalDeltaPx = 0f
+                }
+            }
+        } else if (available.y > 4f) {
+            scrollOffsetPx = 0f
+            directionalDeltaPx = 0f
+            if (isHeaderCollapsed) isHeaderCollapsed = false
+            if (!isFabVisible) isFabVisible = true
+        }
+        return Offset.Zero
+    }
+}
+
+@Composable
+private fun ScrollAwareTopBar(
+    subtitle: String,
+    isCollapsedProvider: () -> Boolean,
+    onExportPdfClick: () -> Unit
+) {
+    CollapsingFrostedTopBar(
+        subtitle = subtitle,
+        isCollapsed = isCollapsedProvider(),
+        onExportPdfClick = onExportPdfClick
+    )
+}
+
+@Composable
+private fun ScrollAwareTopFrostVeil(
+    isCollapsedProvider: () -> Boolean,
+    modifier: Modifier = Modifier
+) {
+    val headerFrostAlpha by animateFloatAsState(
+        targetValue = if (isCollapsedProvider()) 1f else 0f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "header_frost_veil"
+    )
+    if (headerFrostAlpha > 0.01f) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(18.dp)
+                .graphicsLayer { alpha = headerFrostAlpha }
+                .background(TopFrostVeilBrush)
+        )
+    }
+}
+
+@Composable
+private fun ScrollAwareAutoHidingFab(
+    isPeopleTab: Boolean,
+    isFabVisibleProvider: () -> Boolean,
+    hasUndoBanner: Boolean,
+    onAddPersonClick: () -> Unit,
+    onAddTransactionClick: () -> Unit
+) {
+    val showFabNow = isFabVisibleProvider() && !hasUndoBanner
+    val fabScale by animateFloatAsState(
+        targetValue = if (showFabNow) 1f else 0.56f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 430f),
+        label = "auto_hide_fab_scale"
+    )
+    val fabAlpha by animateFloatAsState(
+        targetValue = if (showFabNow) 1f else 0f,
+        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        label = "auto_hide_fab_alpha"
+    )
+    val fabTuckPx = with(LocalDensity.current) { 26.dp.toPx() }
+    val fabTranslationY by animateFloatAsState(
+        targetValue = if (showFabNow) 0f else fabTuckPx,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "auto_hide_fab_y"
+    )
+
+    Box(
+        modifier = Modifier.graphicsLayer {
+            scaleX = fabScale
+            scaleY = fabScale
+            alpha = fabAlpha
+            translationY = fabTranslationY
+        }
+    ) {
+        if (isPeopleTab) {
+            FrostedGlassFab(
+                onClick = { if (showFabNow) onAddPersonClick() },
+                modifier = Modifier.testTag("add_person_fab")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PersonAdd,
+                    contentDescription = "Add Person",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        } else {
+            FrostedGlassFab(
+                onClick = { if (showFabNow) onAddTransactionClick() },
+                modifier = Modifier.testTag("add_transaction_fab")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Add Transaction",
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }

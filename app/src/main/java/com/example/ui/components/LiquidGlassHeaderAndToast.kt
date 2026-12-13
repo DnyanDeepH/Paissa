@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -326,8 +327,16 @@ fun LiquidGlassUndoToast(
             .padding(start = 16.dp, end = 16.dp, bottom = 92.dp)
     ) {
         val currentBanner = banner ?: return@AnimatedVisibility
-        val isDelete = currentBanner.actionType == UndoActionType.DELETED
-        val accentColor = if (isDelete) Color(0xFFFF5268) else Color(0xFF34D399)
+        val accentColor = when (currentBanner.actionType) {
+            UndoActionType.DELETED -> Color(0xFFFF5268)
+            UndoActionType.DUPLICATED -> Color(0xFF34D399)
+            UndoActionType.SETTLED -> Color(0xFF00C853)
+        }
+        val statusIcon = when (currentBanner.actionType) {
+            UndoActionType.DELETED -> Icons.Default.DeleteOutline
+            UndoActionType.DUPLICATED -> Icons.Default.ContentCopy
+            UndoActionType.SETTLED -> Icons.Default.Check
+        }
         val undoAccent = Color(0xFF38BDF8)
 
         val progress = remember(currentBanner.id) { Animatable(1f) }
@@ -398,7 +407,7 @@ fun LiquidGlassUndoToast(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isDelete) Icons.Default.DeleteOutline else Icons.Default.ContentCopy,
+                            imageVector = statusIcon,
                             contentDescription = null,
                             tint = accentColor,
                             modifier = Modifier.size(18.dp)

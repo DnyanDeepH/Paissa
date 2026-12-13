@@ -108,10 +108,6 @@ fun AccountsScreen(
         uiState.accounts.filter { it.calculatedBalance > 0.0 }
     }
 
-    val animNetWorth = rememberAnimatedDouble(uiState.totalNetWorth)
-    val animTotalAssets = rememberAnimatedDouble(totalAssets)
-    val animTotalLiabilities = rememberAnimatedDouble(totalLiabilities)
-
     var accountPendingDelete by remember { mutableStateOf<AccountWithBalance?>(null) }
 
     LazyColumn(
@@ -127,7 +123,10 @@ fun AccountsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Executive Net Worth Summary Card
-        item {
+        item(key = "accounts_net_worth_card", contentType = "net_worth_card") {
+            val animNetWorth = rememberAnimatedDouble(uiState.totalNetWorth)
+            val animTotalAssets = rememberAnimatedDouble(totalAssets)
+            val animTotalLiabilities = rememberAnimatedDouble(totalLiabilities)
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = cardBg,
@@ -248,7 +247,7 @@ fun AccountsScreen(
         }
 
         // 2. Accounts Header & Frosted Glass Add Account Button
-        item {
+        item(key = "accounts_section_header", contentType = "section_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -291,7 +290,8 @@ fun AccountsScreen(
         // 3. Account Items List
         items(
             items = uiState.accounts,
-            key = { it.account.id }
+            key = { it.account.id },
+            contentType = { "account_card" }
         ) { accWithBal ->
             val acc = accWithBal.account
             val accType = AccountType.fromString(acc.type)
@@ -449,7 +449,7 @@ fun AccountsScreen(
         }
 
         // 4. App Settings Entry Card at the bottom of Accounts Page
-        item {
+        item(key = "accounts_settings_entry", contentType = "settings_entry") {
             Spacer(modifier = Modifier.height(4.dp))
             Surface(
                 shape = RoundedCornerShape(18.dp),

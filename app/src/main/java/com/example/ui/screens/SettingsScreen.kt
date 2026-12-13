@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.example.data.local.entity.DeletedTransactionEntity
 import com.example.data.local.entity.RecurringEntryEntity
 import com.example.data.model.TransactionType
 import com.example.reminder.DailyReminderScheduler
@@ -112,6 +114,9 @@ fun SettingsScreen(
     onExportBackupJson: (Uri, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
     onImportBackupJson: (Uri, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
     onExportCsv: (Uri, (Result<Int>) -> Unit) -> Unit,
+    onRestoreDeletedTransaction: (DeletedTransactionEntity) -> Unit = {},
+    onPermanentlyDeleteHistoryItem: (Long) -> Unit = {},
+    onClearDeletedHistory: () -> Unit = {},
     onClearAllData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -132,6 +137,7 @@ fun SettingsScreen(
     var showPdfDefaultsDialog by remember { mutableStateOf(false) }
     var showReminderTimeDialog by remember { mutableStateOf(false) }
     var showRecurringDialog by remember { mutableStateOf(false) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
 
     // SAF Launchers (Zero Storage Permissions — Play Policy Compliant)
     val backupJsonLauncher = rememberLauncherForActivityResult(
@@ -233,7 +239,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Clean Settings Header with Back Button
-        item {
+        item(key = "settings_header", contentType = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -282,8 +288,8 @@ fun SettingsScreen(
         // ============================================================
         // SECTION 1: LEDGER & PREFERENCES
         // ============================================================
-        item { SettingsSectionLabel("LEDGER & PREFERENCES") }
-        item {
+        item(key = "label_ledger", contentType = "section_label") { SettingsSectionLabel("LEDGER & PREFERENCES") }
+        item(key = "card_ledger", contentType = "group_card") {
             SettingsGroupCard(cardBg = cardBg, borderColor = subtleBorder) {
                 SettingsActionRow(
                     icon = Icons.Default.AccountBalanceWallet,
@@ -322,8 +328,8 @@ fun SettingsScreen(
         // ============================================================
         // SECTION 2: REMINDERS & WIDGET
         // ============================================================
-        item { SettingsSectionLabel("REMINDERS & WIDGET") }
-        item {
+        item(key = "label_reminders", contentType = "section_label") { SettingsSectionLabel("REMINDERS & WIDGET") }
+        item(key = "card_reminders", contentType = "group_card") {
             SettingsGroupCard(cardBg = cardBg, borderColor = subtleBorder) {
                 // Daily Expense Reminder Switch Row
                 Row(
@@ -473,8 +479,8 @@ fun SettingsScreen(
         // ============================================================
         // SECTION 3: EXPORTS & BACKUP
         // ============================================================
-        item { SettingsSectionLabel("EXPORTS & BACKUP") }
-        item {
+        item(key = "label_exports", contentType = "section_label") { SettingsSectionLabel("EXPORTS & BACKUP") }
+        item(key = "card_exports", contentType = "group_card") {
             SettingsGroupCard(cardBg = cardBg, borderColor = subtleBorder) {
                 val pdfSummary = buildString {
                     if (settings.pdfAccountHolderName.isNotBlank()) {
@@ -573,8 +579,8 @@ fun SettingsScreen(
         // ============================================================
         // SECTION 4: PRIVACY & SECURITY
         // ============================================================
-        item { SettingsSectionLabel("PRIVACY & SECURITY") }
-        item {
+        item(key = "label_privacy", contentType = "section_label") { SettingsSectionLabel("PRIVACY & SECURITY") }
+        item(key = "card_privacy", contentType = "group_card") {
             SettingsGroupCard(
                 cardBg = cardBg,
                 borderColor = if (lockConfig.isLockEnabled) skyAccent.copy(alpha = 0.28f) else subtleBorder,
@@ -727,13 +733,29 @@ fun SettingsScreen(
         // ============================================================
         // SECTION 5: DATA MANAGEMENT & STORAGE
         // ============================================================
-        item { SettingsSectionLabel("DATA MANAGEMENT") }
-        item {
+        item(key = "label_data", contentType = "section_label") { SettingsSectionLabel("DATA MANAGEMENT") }
+        item(key = "card_data", contentType = "group_card") {
             SettingsGroupCard(
                 cardBg = cardBg,
-                borderColor = dangerAccent.copy(alpha = 0.22f),
+                borderColor = subtleBorder,
                 modifier = Modifier.testTag("data_management_card")
             ) {
+                val deletedCount = uiState.deletedTransactions.size
+                SettingsActionRow(
+                    icon = Icons.Default.History,
+                    iconTint = amberAccent,
+                    title = "History",
+                    subtitle = if (deletedCount == 0) {
+                        "Deleted entries appear here for easy recovery"
+                    } else {
+                        "$deletedCount deleted ${if (deletedCount == 1) "entry" else "entries"} • Tap to review or restore"
+                    },
+                    onClick = { showHistoryDialog = true },
+                    testTag = "setting_deleted_history"
+                )
+
+                HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -868,6 +890,27 @@ fun SettingsScreen(
                 Toast.makeText(context, "Removed \"${entry.title}\"", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { showRecurringDialog = false }
+        )
+    }
+
+    if (showHistoryDialog) {
+        DeletedHistoryDialog(
+            items = uiState.deletedTransactions,
+            currencySymbol = uiState.currencySymbol,
+            hideBalances = uiState.hideBalances,
+            onRestore = { item ->
+                onRestoreDeletedTransaction(item)
+                val label = item.personName?.takeIf { it.isNotBlank() } ?: item.category
+                Toast.makeText(context, "Restored \"$label\" to ledger", Toast.LENGTH_SHORT).show()
+            },
+            onDeletePermanently = { historyId ->
+                onPermanentlyDeleteHistoryItem(historyId)
+            },
+            onClearAll = {
+                onClearDeletedHistory()
+                Toast.makeText(context, "Deleted history cleared", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showHistoryDialog = false }
         )
     }
 

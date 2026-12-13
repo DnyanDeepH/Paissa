@@ -32,19 +32,31 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.util.FormatCache
+
+private val TxCardShape = RoundedCornerShape(16.dp)
+private val TxBadgeShape = RoundedCornerShape(12.dp)
+private val TxCardBg = Color(0xFF131923)
+private val TxSubtleBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+private val TxMutedText = Color(0xFF94A3B8)
+private val TxMutedDotColor = Color(0xFF94A3B8).copy(alpha = 0.6f)
+private val TxNoteColor = Color(0xFFCBD5E1)
+private val TxIncomeHighlight = Color(0xFF69F0AE)
+private val TxExpenseHighlight = Color(0xFFFF8A80)
+private val TxLentAccentBg = Color(0xFFFF6D00).copy(alpha = 0.16f)
+private val TxGotAccentBg = Color(0xFF00C853).copy(alpha = 0.16f)
+private val TxLentHighlight = Color(0xFFFFAB40)
+private val TxSkyAccent = Color(0xFF38BDF8)
+private val TxSkyAccentBg = Color(0xFF38BDF8).copy(alpha = 0.16f)
 
 @Composable
 fun TransactionItemCard(
     transaction: TransactionEntity,
-    accounts: List<AccountEntity>,
+    accountName: String,
+    toAccountName: String? = null,
     currencySymbol: String = "₹",
     onClick: () -> Unit,
     onDelete: () -> Unit,
@@ -57,45 +69,22 @@ fun TransactionItemCard(
         DefaultCategories.getCategory(transaction.category, type)
     }
 
-    val accountName = remember(transaction.accountId, accounts) {
-        accounts.firstOrNull { it.id == transaction.accountId }?.name ?: "Account"
-    }
-
-    val toAccountName = remember(transaction.toAccountId, accounts) {
-        if (transaction.toAccountId != null) {
-            accounts.firstOrNull { it.id == transaction.toAccountId }?.name ?: "Account"
-        } else null
-    }
-
     val timeFormatted = remember(transaction.timestamp) {
-        val sdf = SimpleDateFormat("h:mm a, d MMM", Locale.getDefault())
-        sdf.format(Date(transaction.timestamp))
+        FormatCache.formatTxTimeShort(transaction.timestamp)
     }
 
-    val currencyFormatter = remember {
-        NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = 2
-            minimumFractionDigits = 0
-        }
+    val formattedAmount = remember(transaction.amount) {
+        FormatCache.formatCurrency(transaction.amount)
     }
-
-    val cardBg = Color(0xFF131923)
-    val subtleBorder = Color.White.copy(alpha = 0.10f)
-    val mutedText = Color(0xFF94A3B8)
-    val incomeHighlight = Color(0xFF69F0AE)
-    val expenseHighlight = Color(0xFFFF8A80)
-    val lentAccent = Color(0xFFFF6D00)
-    val lentHighlight = Color(0xFFFFAB40)
-    val skyAccent = Color(0xFF38BDF8)
 
     val isGotFromPerson = type == TransactionType.LENT &&
         transaction.category.equals("Got from Person", ignoreCase = true)
 
     val amountColor = when (type) {
-        TransactionType.INCOME -> incomeHighlight
-        TransactionType.EXPENSE -> expenseHighlight
-        TransactionType.TRANSFER -> skyAccent
-        TransactionType.LENT -> if (isGotFromPerson) incomeHighlight else lentHighlight
+        TransactionType.INCOME -> TxIncomeHighlight
+        TransactionType.EXPENSE -> TxExpenseHighlight
+        TransactionType.TRANSFER -> TxSkyAccent
+        TransactionType.LENT -> if (isGotFromPerson) TxIncomeHighlight else TxLentHighlight
     }
 
     val prefix = when (type) {
@@ -112,27 +101,27 @@ fun TransactionItemCard(
     }
 
     val iconTint = when {
-        type == TransactionType.LENT && isGotFromPerson -> incomeHighlight
-        type == TransactionType.LENT -> lentHighlight
-        type == TransactionType.TRANSFER -> skyAccent
+        type == TransactionType.LENT && isGotFromPerson -> TxIncomeHighlight
+        type == TransactionType.LENT -> TxLentHighlight
+        type == TransactionType.TRANSFER -> TxSkyAccent
         else -> categoryItem.color
     }
     val badgeBg = when {
-        type == TransactionType.LENT && isGotFromPerson -> Color(0xFF00C853).copy(alpha = 0.16f)
-        type == TransactionType.LENT -> lentAccent.copy(alpha = 0.16f)
-        type == TransactionType.TRANSFER -> skyAccent.copy(alpha = 0.16f)
-        else -> categoryItem.color.copy(alpha = 0.16f)
+        type == TransactionType.LENT && isGotFromPerson -> TxGotAccentBg
+        type == TransactionType.LENT -> TxLentAccentBg
+        type == TransactionType.TRANSFER -> TxSkyAccentBg
+        else -> remember(categoryItem.color) { categoryItem.color.copy(alpha = 0.16f) }
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(TxCardShape)
             .clickable(onClick = onClick)
             .testTag("tx_card_${transaction.id}"),
-        color = cardBg,
-        border = BorderStroke(1.dp, subtleBorder),
-        shape = RoundedCornerShape(16.dp)
+        color = TxCardBg,
+        border = TxSubtleBorder,
+        shape = TxCardShape
     ) {
         Row(
             modifier = Modifier
@@ -144,7 +133,7 @@ fun TransactionItemCard(
             Box(
                 modifier = Modifier
                     .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(TxBadgeShape)
                     .background(badgeBg),
                 contentAlignment = Alignment.Center
             ) {
@@ -177,7 +166,7 @@ fun TransactionItemCard(
                     Text(
                         text = transaction.note,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFCBD5E1),
+                        color = TxNoteColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -193,19 +182,19 @@ fun TransactionItemCard(
                             "$accountName → $toAccountName"
                         } else accountName,
                         style = MaterialTheme.typography.labelSmall,
-                        color = skyAccent,
+                        color = TxSkyAccent,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1
                     )
                     Text(
                         text = "•",
                         style = MaterialTheme.typography.labelSmall,
-                        color = mutedText.copy(alpha = 0.6f)
+                        color = TxMutedDotColor
                     )
                     Text(
                         text = timeFormatted,
                         style = MaterialTheme.typography.labelSmall,
-                        color = mutedText,
+                        color = TxMutedText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -220,7 +209,7 @@ fun TransactionItemCard(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "$prefix$currencySymbol${currencyFormatter.format(transaction.amount)}",
+                    text = "$prefix$currencySymbol$formattedAmount",
                     style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = amountColor
@@ -236,7 +225,7 @@ fun TransactionItemCard(
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Delete entry",
-                            tint = mutedText.copy(alpha = 0.7f),
+                            tint = TxMutedText.copy(alpha = 0.7f),
                             modifier = Modifier.size(16.dp)
                         )
                     }

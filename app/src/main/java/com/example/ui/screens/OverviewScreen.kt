@@ -115,17 +115,9 @@ fun OverviewScreen(
         }
     }
 
-    val accountsRaw = remember(uiState.accounts) {
-        uiState.accounts.map { it.account }
+    val accountNameMap = remember(uiState.accounts) {
+        uiState.accounts.associate { it.account.id to it.account.name }
     }
-
-    // Smooth Apple Card rolling balance counters (full Double precision)
-    val animTotalNetWorth = rememberAnimatedDouble(uiState.totalNetWorth)
-    val animMonthlyIncome = rememberAnimatedDouble(uiState.monthlyTotalIncome)
-    val animMonthlyExpense = rememberAnimatedDouble(uiState.monthlyTotalExpense)
-    val animMonthlyNet = rememberAnimatedDouble(uiState.monthlyNetSavings)
-    val animTodaySpend = rememberAnimatedDouble(uiState.todaySpend)
-    val animLentPending = rememberAnimatedDouble(uiState.totalLentPending)
 
     var showCalendarDialog by remember { mutableStateOf(false) }
     var expandedActionTxId by remember { mutableStateOf<Long?>(null) }
@@ -177,7 +169,7 @@ fun OverviewScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Calendar / Date & Month Selector Bar
-        item {
+        item(key = "overview_calendar_bar", contentType = "calendar_bar") {
             LiquidGlassCalendarNavBar(
                 displayLabel = uiState.selectedMonthDisplayName,
                 onPreviousClick = onPreviousMonth,
@@ -190,7 +182,13 @@ fun OverviewScreen(
         }
 
         // 2. Apple Card-Style Executive Total Balance & Cashflow Hero Card
-        item {
+        item(key = "overview_hero_card", contentType = "hero_card") {
+            val animTotalNetWorth = rememberAnimatedDouble(uiState.totalNetWorth)
+            val animMonthlyIncome = rememberAnimatedDouble(uiState.monthlyTotalIncome)
+            val animMonthlyExpense = rememberAnimatedDouble(uiState.monthlyTotalExpense)
+            val animMonthlyNet = rememberAnimatedDouble(uiState.monthlyNetSavings)
+            val animTodaySpend = rememberAnimatedDouble(uiState.todaySpend)
+
             val netSavings = uiState.monthlyNetSavings
             val heroAmbientColor = when {
                 uiState.hideBalances -> skyAccent
@@ -350,7 +348,8 @@ fun OverviewScreen(
 
         // 3. Money Given to Others Callout (Tap navigates to People)
         if (uiState.totalLentPending > 0) {
-            item {
+            item(key = "overview_lent_callout", contentType = "lent_callout") {
+                val animLentPending = rememberAnimatedDouble(uiState.totalLentPending)
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cardBg,
@@ -412,7 +411,7 @@ fun OverviewScreen(
         }
 
         // 4. Accounts Horizontal Filter Strip (Sleek Midnight Slate Pills)
-        item {
+        item(key = "overview_accounts_strip", contentType = "accounts_strip") {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -520,7 +519,7 @@ fun OverviewScreen(
         }
 
         // 5. Transactions Header & Sleek Single-Line Search Bar
-        item {
+        item(key = "overview_search_filters", contentType = "search_filters") {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -656,7 +655,7 @@ fun OverviewScreen(
 
         // 6. Date-Grouped Sticky Header Transactions List or Refined Empty State
         if (groupedTransactions.isEmpty()) {
-            item {
+            item(key = "overview_empty_state", contentType = "empty_state") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = cardBg,
@@ -771,7 +770,10 @@ fun OverviewScreen(
             }
         } else {
             groupedTransactions.forEach { group ->
-                stickyHeader(key = "date_header_${group.dayKey}") {
+                stickyHeader(
+                    key = "date_header_${group.dayKey}",
+                    contentType = "date_sticky_header"
+                ) {
                     OverviewDateStickyHeader(
                         label = group.label,
                         isToday = group.isToday,
@@ -785,7 +787,8 @@ fun OverviewScreen(
 
                 items(
                     items = group.transactions,
-                    key = { it.id }
+                    key = { it.id },
+                    contentType = { "transaction_card" }
                 ) { tx ->
                     SwipeableTransactionContainer(
                         isQuickActionsOpen = expandedActionTxId == tx.id,
@@ -806,7 +809,8 @@ fun OverviewScreen(
                     ) {
                         TransactionItemCard(
                             transaction = tx,
-                            accounts = accountsRaw,
+                            accountName = accountNameMap[tx.accountId] ?: "Account",
+                            toAccountName = tx.toAccountId?.let { accountNameMap[it] ?: "Account" },
                             currencySymbol = uiState.currencySymbol,
                             onClick = {
                                 expandedActionTxId = null
