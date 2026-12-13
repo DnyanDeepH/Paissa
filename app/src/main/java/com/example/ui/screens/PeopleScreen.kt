@@ -67,6 +67,7 @@ import com.example.ui.components.FrostedGlassIconButton
 import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
+import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.ui.viewmodel.PersonWithDebts
@@ -300,6 +301,8 @@ fun PeopleScreen(
         }
     }
 
+    val topBarInset = LocalTopBarInsetPadding.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -307,7 +310,7 @@ fun PeopleScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = topBarInset + 12.dp,
             bottom = 148.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -889,6 +892,8 @@ private fun PersonRecordDetailPage(
         accounts.associate { it.id to it.name }
     }
 
+    val topBarInset = LocalTopBarInsetPadding.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -896,7 +901,7 @@ private fun PersonRecordDetailPage(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = topBarInset + 12.dp,
             bottom = 148.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)

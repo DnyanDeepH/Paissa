@@ -18,7 +18,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -72,6 +72,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale as drawScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -234,36 +235,22 @@ fun AppleHeroCard(
             .clip(shape)
             .background(cardBg, shape)
             .border(BorderStroke(1.dp, rimBrush), shape)
-    ) {
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(shape)
-        ) {
-            val w = size.width
-            val h = size.height
-            val cr = cornerRadius.toPx()
-
-            // Dynamic subtle ambient edge glow near top-right/top-center
-            drawScale(scaleX = 1.65f, scaleY = 0.85f, pivot = Offset(w * 0.72f, 0f)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to animatedAmbient.copy(alpha = 0.16f),
-                            0.45f to animatedAmbient.copy(alpha = 0.06f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(w * 0.72f, 0f),
-                        radius = w * 0.62f
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val cr = cornerRadius.toPx()
+                val glowPivot = Offset(w * 0.72f, 0f)
+                val glowRadius = (w * 0.62f).coerceAtLeast(1f)
+                val ambientBrush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to animatedAmbient.copy(alpha = 0.16f),
+                        0.45f to animatedAmbient.copy(alpha = 0.06f),
+                        1.0f to Color.Transparent
                     ),
-                    radius = w * 0.62f,
-                    center = Offset(w * 0.72f, 0f)
+                    center = glowPivot,
+                    radius = glowRadius
                 )
-            }
-
-            // Whisper-thin top specular reflection sheen
-            drawRoundRect(
-                brush = Brush.verticalGradient(
+                val topSheenBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.11f),
                         Color.White.copy(alpha = 0.02f),
@@ -271,13 +258,25 @@ fun AppleHeroCard(
                     ),
                     startY = 0f,
                     endY = h * 0.22f
-                ),
-                topLeft = Offset(1.dp.toPx(), 0.8.dp.toPx()),
-                size = Size(w - 2.dp.toPx(), h * 0.22f),
-                cornerRadius = CornerRadius(cr, cr)
-            )
-        }
+                )
+                val dp1 = 1.dp.toPx()
+                val dp08 = 0.8.dp.toPx()
+                val dp2 = 2.dp.toPx()
+                val cornerObj = CornerRadius(cr, cr)
 
+                onDrawBehind {
+                    drawScale(scaleX = 1.65f, scaleY = 0.85f, pivot = glowPivot) {
+                        drawCircle(brush = ambientBrush, radius = glowRadius, center = glowPivot)
+                    }
+                    drawRoundRect(
+                        brush = topSheenBrush,
+                        topLeft = Offset(dp1, dp08),
+                        size = Size((w - dp2).coerceAtLeast(0f), h * 0.22f),
+                        cornerRadius = cornerObj
+                    )
+                }
+            }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -410,8 +409,12 @@ fun SwipeToDeleteContainer(
         positionalThreshold = { totalDistance -> totalDistance * 0.34f }
     )
 
-    val isSwipingLeft = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
-        dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+    val isSwipingLeft by remember(dismissState) {
+        derivedStateOf {
+            dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+                dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+        }
+    }
 
     LaunchedEffect(dismissState.targetValue) {
         if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart && !didTickThreshold) {
@@ -455,7 +458,10 @@ fun SwipeToDeleteContainer(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.scale(iconScale)
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
@@ -517,10 +523,18 @@ fun SwipeableTransactionContainer(
         positionalThreshold = { totalDistance -> totalDistance * 0.28f }
     )
 
-    val isSwipingLeft = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
-        dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
-    val isSwipingRight = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
-        dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+    val isSwipingLeft by remember(dismissState) {
+        derivedStateOf {
+            dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+                dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+        }
+    }
+    val isSwipingRight by remember(dismissState) {
+        derivedStateOf {
+            dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
+                dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+        }
+    }
 
     LaunchedEffect(dismissState.targetValue) {
         when (dismissState.targetValue) {
@@ -578,7 +592,10 @@ fun SwipeableTransactionContainer(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.scale(deleteScale)
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = deleteScale
+                                scaleY = deleteScale
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
@@ -620,7 +637,10 @@ fun SwipeableTransactionContainer(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.scale(actionScale)
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = actionScale
+                                scaleY = actionScale
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,

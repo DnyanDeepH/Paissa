@@ -25,7 +25,11 @@ data class PaisaSettings(
     val hiddenExpenseCategories: Set<String> = emptySet(),
     val hiddenIncomeCategories: Set<String> = emptySet(),
     val renamedExpenseCategories: Map<String, String> = emptyMap(),
-    val renamedIncomeCategories: Map<String, String> = emptyMap()
+    val renamedIncomeCategories: Map<String, String> = emptyMap(),
+    val hapticFeedbackEnabled: Boolean = true,
+    val historyRetentionDays: Int = 0,
+    val monthlyBackupReminderEnabled: Boolean = false,
+    val lastBackupTimestampMillis: Long = 0L
 ) {
     fun getActiveCategories(type: TransactionType): List<CategoryItem> {
         val defaults = if (type == TransactionType.INCOME) {
@@ -128,7 +132,11 @@ class PaisaPreferencesManager private constructor(context: Context) {
             hiddenExpenseCategories = readStringList(KEY_HIDDEN_EXPENSE_CATS).toSet(),
             hiddenIncomeCategories = readStringList(KEY_HIDDEN_INCOME_CATS).toSet(),
             renamedExpenseCategories = readStringMap(KEY_RENAMED_EXPENSE_CATS),
-            renamedIncomeCategories = readStringMap(KEY_RENAMED_INCOME_CATS)
+            renamedIncomeCategories = readStringMap(KEY_RENAMED_INCOME_CATS),
+            hapticFeedbackEnabled = prefs.getBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, true),
+            historyRetentionDays = prefs.getInt(KEY_HISTORY_RETENTION_DAYS, 0),
+            monthlyBackupReminderEnabled = prefs.getBoolean(KEY_MONTHLY_BACKUP_REMINDER_ENABLED, false),
+            lastBackupTimestampMillis = prefs.getLong(KEY_LAST_BACKUP_TIMESTAMP, 0L)
         )
     }
 
@@ -162,6 +170,27 @@ class PaisaPreferencesManager private constructor(context: Context) {
             .putString(KEY_CURRENCY_SYMBOL, currencySymbol.ifBlank { "₹" })
             .putString(KEY_PDF_DATE_FORMAT, dateFormat.ifBlank { "dd MMM yyyy" })
             .apply()
+        _settings.value = readSettings()
+    }
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, enabled).apply()
+        _settings.value = readSettings()
+    }
+
+    fun setHistoryRetentionDays(days: Int) {
+        val validDays = if (days in listOf(0, 30, 90)) days else 0
+        prefs.edit().putInt(KEY_HISTORY_RETENTION_DAYS, validDays).apply()
+        _settings.value = readSettings()
+    }
+
+    fun setMonthlyBackupReminder(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MONTHLY_BACKUP_REMINDER_ENABLED, enabled).apply()
+        _settings.value = readSettings()
+    }
+
+    fun recordLastBackupTimestamp(timestampMillis: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_BACKUP_TIMESTAMP, timestampMillis).apply()
         _settings.value = readSettings()
     }
 
@@ -249,6 +278,9 @@ class PaisaPreferencesManager private constructor(context: Context) {
             put("hiddenIncomeCategories", JSONArray(s.hiddenIncomeCategories.toList()))
             put("renamedExpenseCategories", JSONObject(s.renamedExpenseCategories))
             put("renamedIncomeCategories", JSONObject(s.renamedIncomeCategories))
+            put("hapticFeedbackEnabled", s.hapticFeedbackEnabled)
+            put("historyRetentionDays", s.historyRetentionDays)
+            put("monthlyBackupReminderEnabled", s.monthlyBackupReminderEnabled)
         }
     }
 
@@ -263,6 +295,9 @@ class PaisaPreferencesManager private constructor(context: Context) {
         if (json.has("pdfAccountHolderName")) editor.putString(KEY_PDF_HOLDER_NAME, json.optString("pdfAccountHolderName", ""))
         if (json.has("currencySymbol")) editor.putString(KEY_CURRENCY_SYMBOL, json.optString("currencySymbol", "₹"))
         if (json.has("pdfDateFormat")) editor.putString(KEY_PDF_DATE_FORMAT, json.optString("pdfDateFormat", "dd MMM yyyy"))
+        if (json.has("hapticFeedbackEnabled")) editor.putBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, json.optBoolean("hapticFeedbackEnabled", true))
+        if (json.has("historyRetentionDays")) editor.putInt(KEY_HISTORY_RETENTION_DAYS, json.optInt("historyRetentionDays", 0))
+        if (json.has("monthlyBackupReminderEnabled")) editor.putBoolean(KEY_MONTHLY_BACKUP_REMINDER_ENABLED, json.optBoolean("monthlyBackupReminderEnabled", false))
         editor.apply()
 
         json.optJSONArray("customExpenseCategories")?.let { writeStringList(KEY_CUSTOM_EXPENSE_CATS, jsonArrayToList(it)) }
@@ -332,6 +367,10 @@ class PaisaPreferencesManager private constructor(context: Context) {
         private const val KEY_HIDDEN_INCOME_CATS = "hidden_income_categories"
         private const val KEY_RENAMED_EXPENSE_CATS = "renamed_expense_categories"
         private const val KEY_RENAMED_INCOME_CATS = "renamed_income_categories"
+        private const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
+        private const val KEY_HISTORY_RETENTION_DAYS = "history_retention_days"
+        private const val KEY_MONTHLY_BACKUP_REMINDER_ENABLED = "monthly_backup_reminder_enabled"
+        private const val KEY_LAST_BACKUP_TIMESTAMP = "last_backup_timestamp_millis"
 
         @Volatile
         private var INSTANCE: PaisaPreferencesManager? = null
@@ -362,6 +401,12 @@ class PaisaPreferencesManager private constructor(context: Context) {
             10 to "10 sec",
             60 to "1 min",
             300 to "5 min"
+        )
+
+        val HISTORY_RETENTION_OPTIONS = listOf(
+            0 to "Keep Forever",
+            30 to "30 Days",
+            90 to "90 Days"
         )
     }
 }

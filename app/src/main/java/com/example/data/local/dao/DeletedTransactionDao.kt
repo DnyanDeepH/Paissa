@@ -21,6 +21,9 @@ interface DeletedTransactionDao {
     @Query("DELETE FROM deleted_transactions WHERE historyId = :historyId")
     suspend fun deleteByHistoryId(historyId: Long)
 
+    @Query("DELETE FROM deleted_transactions WHERE deletedAt < :cutoffMillis")
+    suspend fun deleteOlderThan(cutoffMillis: Long)
+
     @Query("DELETE FROM deleted_transactions")
     suspend fun clearAll()
 }

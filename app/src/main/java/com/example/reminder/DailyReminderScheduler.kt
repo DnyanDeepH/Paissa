@@ -126,6 +126,144 @@ object DailyReminderScheduler {
         }
     }
 
+    private const val BACKUP_CHANNEL_ID = "paisa_backup_reminder"
+    private const val BACKUP_NOTIFICATION_ID = 4211
+    private const val BACKUP_ALARM_REQUEST_CODE = 4212
+    const val ACTION_MONTHLY_BACKUP_REMINDER = "com.example.reminder.ACTION_MONTHLY_BACKUP_REMINDER"
+    const val BACKUP_INTERVAL_DAYS = 30L
+    private const val DAY_MILLIS = 86_400_000L
+
+    fun scheduleMonthlyBackupReminder(context: Context, lastBackupMillis: Long = 0L) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+
+        val now = System.currentTimeMillis()
+        val intervalMillis = BACKUP_INTERVAL_DAYS * DAY_MILLIS
+        val triggerAtMillis = if (lastBackupMillis > 0L && (lastBackupMillis + intervalMillis) > (now + 60_000L)) {
+            lastBackupMillis + intervalMillis
+        } else {
+            Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, BACKUP_INTERVAL_DAYS.toInt())
+                set(Calendar.HOUR_OF_DAY, 10)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
+        val pendingIntent = buildBackupAlarmPendingIntent(appContext)
+        alarmManager.cancel(pendingIntent)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMillis,
+                pendingIntent
+            )
+        } else {
+            alarmManager.set(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMillis,
+                pendingIntent
+            )
+        }
+    }
+
+    fun cancelMonthlyBackupReminder(context: Context) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        alarmManager.cancel(buildBackupAlarmPendingIntent(appContext))
+    }
+
+    fun ensureBackupNotificationChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channel = NotificationChannel(
+                BACKUP_CHANNEL_ID,
+                "Monthly Backup Reminder",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Monthly reminder to export a fresh offline JSON backup of your Paisa ledger"
+            }
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    fun daysSinceLastBackup(lastBackupMillis: Long, nowMillis: Long = System.currentTimeMillis()): Long? {
+        if (lastBackupMillis <= 0L) return null
+        return ((nowMillis - lastBackupMillis).coerceAtLeast(0L)) / DAY_MILLIS
+    }
+
+    fun isBackupOverdue(lastBackupMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val days = daysSinceLastBackup(lastBackupMillis, nowMillis) ?: return false
+        return days >= BACKUP_INTERVAL_DAYS
+    }
+
+    fun formatLastBackupLabel(lastBackupMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        val days = daysSinceLastBackup(lastBackupMillis, nowMillis) ?: return "Never backed up yet"
+        return when (days) {
+            0L -> "Last backed up: Today"
+            1L -> "Last backed up: Yesterday"
+            else -> "Last backed up: $days days ago"
+        }
+    }
+
+    internal fun showMonthlyBackupNotification(context: Context) {
+        ensureBackupNotificationChannel(context)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPi = PendingIntent.getActivity(
+            context,
+            4213,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val settings = PaisaPreferencesManager.getInstance(context).settings.value
+        val statusSnippet = if (settings.lastBackupTimestampMillis > 0L) {
+            "${formatLastBackupLabel(settings.lastBackupTimestampMillis)}. Export a fresh JSON backup in Settings."
+        } else {
+            "Keep your offline ledger safe by exporting a fresh JSON backup in Settings."
+        }
+
+        val notification = NotificationCompat.Builder(context, BACKUP_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Time for your monthly Paisa backup")
+            .setContentText(statusSnippet)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(contentPi)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(BACKUP_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Ignored if permission was revoked at OS level
+        }
+    }
+
+    private fun buildBackupAlarmPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, BackupReminderReceiver::class.java).apply {
+            action = ACTION_MONTHLY_BACKUP_REMINDER
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            BACKUP_ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun buildAlarmPendingIntent(context: Context): PendingIntent {
         val intent = Intent(context, DailyReminderReceiver::class.java).apply {
             action = ACTION_DAILY_REMINDER
@@ -150,6 +288,20 @@ class DailyReminderReceiver : BroadcastReceiver() {
             context = context,
             hour = settings.dailyReminderHour,
             minute = settings.dailyReminderMinute
+        )
+    }
+}
+
+class BackupReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val settings = PaisaPreferencesManager.getInstance(context).settings.value
+        if (!settings.monthlyBackupReminderEnabled) return
+
+        DailyReminderScheduler.showMonthlyBackupNotification(context)
+        // Re-schedule for the next 30-day cycle
+        DailyReminderScheduler.scheduleMonthlyBackupReminder(
+            context = context,
+            lastBackupMillis = System.currentTimeMillis()
         )
     }
 }

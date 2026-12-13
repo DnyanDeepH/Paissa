@@ -52,6 +52,7 @@ import com.example.data.model.TransactionType
 import com.example.ui.components.AppleHeroCard
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.LiquidGlassCalendarNavBar
+import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.components.PaisaDonutChart
 import com.example.ui.components.PaisaWeeklyBarChart
 import com.example.ui.components.formatRollingAmount
@@ -136,6 +137,8 @@ fun AnalyticsScreen(
     }
     val topCategory = uiState.categorySpendings.firstOrNull()
 
+    val topBarInset = LocalTopBarInsetPadding.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -143,7 +146,7 @@ fun AnalyticsScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 8.dp,
+            top = topBarInset + 8.dp,
             bottom = 148.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,8 +87,10 @@ fun PaisaDonutChart(
     modifier: Modifier = Modifier
 ) {
     var selectedIndex by remember(categorySpendings) { mutableStateOf<Int?>(null) }
-    var chartStyle by remember { mutableStateOf(ChartStyle.DONUT) }
-    val animatedProgress = remember { Animatable(0f) }
+    var chartStyle by rememberSaveable { mutableStateOf(ChartStyle.DONUT) }
+    var hasAnimatedOnce by rememberSaveable { mutableStateOf(false) }
+    var lastAnimatedStyle by rememberSaveable { mutableStateOf(ChartStyle.DONUT) }
+    val animatedProgress = remember { Animatable(if (hasAnimatedOnce) 1f else 0f) }
     val haptic = LocalHapticFeedback.current
     val animTotalExpense = rememberAnimatedDouble(totalExpense)
     val selectedStrokeBoost by animateFloatAsState(
@@ -96,12 +99,16 @@ fun PaisaDonutChart(
         label = "donut_selected_boost"
     )
 
-    LaunchedEffect(categorySpendings, chartStyle) {
-        animatedProgress.snapTo(0f)
-        animatedProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.80f, stiffness = 170f)
-        )
+    LaunchedEffect(chartStyle) {
+        if (!hasAnimatedOnce || lastAnimatedStyle != chartStyle) {
+            hasAnimatedOnce = true
+            lastAnimatedStyle = chartStyle
+            animatedProgress.snapTo(0f)
+            animatedProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 170f)
+            )
+        }
     }
 
     val currencyFormatter = remember {

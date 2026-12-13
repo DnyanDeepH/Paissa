@@ -76,6 +76,7 @@ class PaisaViewModel(
         viewModelScope.launch {
             repository.ensureDefaultAccountsExist()
             processDueRecurringEntries()
+            pruneExpiredDeletedHistory()
         }
     }
 
@@ -973,6 +974,41 @@ class PaisaViewModel(
         notifyWidgets()
     }
 
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        preferencesManager?.setHapticFeedbackEnabled(enabled)
+    }
+
+    fun setHistoryRetentionDays(days: Int) {
+        preferencesManager?.setHistoryRetentionDays(days)
+        if (days > 0) {
+            viewModelScope.launch {
+                repository.pruneDeletedHistoryOlderThan(days)
+            }
+        }
+    }
+
+    fun setMonthlyBackupReminder(enabled: Boolean) {
+        preferencesManager?.setMonthlyBackupReminder(enabled)
+        context?.let { ctx ->
+            if (enabled) {
+                DailyReminderScheduler.ensureBackupNotificationChannel(ctx)
+                DailyReminderScheduler.scheduleMonthlyBackupReminder(
+                    context = ctx,
+                    lastBackupMillis = settingsFlow.value.lastBackupTimestampMillis
+                )
+            } else {
+                DailyReminderScheduler.cancelMonthlyBackupReminder(ctx)
+            }
+        }
+    }
+
+    private suspend fun pruneExpiredDeletedHistory() {
+        val retentionDays = settingsFlow.value.historyRetentionDays
+        if (retentionDays > 0) {
+            repository.pruneDeletedHistoryOlderThan(retentionDays)
+        }
+    }
+
     fun addCustomCategory(name: String, type: TransactionType): Boolean {
         return preferencesManager?.addCustomCategory(name, type) ?: false
     }
@@ -1137,6 +1173,14 @@ class PaisaViewModel(
         val prefs = preferencesManager ?: return
         viewModelScope.launch {
             val result = DataPortabilityManager.exportBackupJson(ctx, uri, repository, prefs)
+            if (result.isSuccess) {
+                val now = System.currentTimeMillis()
+                prefs.recordLastBackupTimestamp(now)
+                if (prefs.settings.value.monthlyBackupReminderEnabled) {
+                    DailyReminderScheduler.ensureBackupNotificationChannel(ctx)
+                    DailyReminderScheduler.scheduleMonthlyBackupReminder(ctx, now)
+                }
+            }
             onComplete(result)
         }
     }
@@ -1154,6 +1198,13 @@ class PaisaViewModel(
                 } else {
                     DailyReminderScheduler.cancelDailyReminder(ctx)
                 }
+                if (s.monthlyBackupReminderEnabled) {
+                    DailyReminderScheduler.ensureBackupNotificationChannel(ctx)
+                    DailyReminderScheduler.scheduleMonthlyBackupReminder(ctx, s.lastBackupTimestampMillis)
+                } else {
+                    DailyReminderScheduler.cancelMonthlyBackupReminder(ctx)
+                }
+                pruneExpiredDeletedHistory()
                 notifyWidgets()
             }
             onComplete(result)

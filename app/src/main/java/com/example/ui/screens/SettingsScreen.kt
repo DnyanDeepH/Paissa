@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Widgets
@@ -84,6 +85,7 @@ import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.IosSpringSwitch
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
+import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.util.BackupRestoreSummary
 import com.example.util.DataPortabilityManager
@@ -103,6 +105,9 @@ fun SettingsScreen(
     onSetDefaultAccount: (Long) -> Unit,
     onSetDailyReminder: (enabled: Boolean, hour: Int, minute: Int) -> Unit,
     onSetPdfDefaults: (holderName: String, currencySymbol: String, dateFormat: String) -> Unit,
+    onSetHapticFeedback: (Boolean) -> Unit = {},
+    onSetHistoryRetentionDays: (Int) -> Unit = {},
+    onSetMonthlyBackupReminder: (Boolean) -> Unit = {},
     onAddCategory: (name: String, type: TransactionType) -> Boolean,
     onRenameCategory: (originalKey: String, newName: String, isCustom: Boolean, type: TransactionType) -> Unit,
     onToggleCategoryHidden: (key: String, type: TransactionType) -> Unit,
@@ -210,6 +215,26 @@ fun SettingsScreen(
         }
     }
 
+    // Android 13+ Notification Permission Launcher for Monthly Backup Reminder
+    val backupReminderPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onSetMonthlyBackupReminder(true)
+            Toast.makeText(
+                context,
+                "Monthly backup reminder enabled",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(
+                context,
+                "Notification permission is required for monthly backup reminders",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     // Midnight Slate Palette Tokens
     val cardBg = Color(0xFF131923)
     val innerBg = Color(0xFF1B2432)
@@ -226,6 +251,8 @@ fun SettingsScreen(
     val purpleAccent = Color(0xFFA855F7)
     val slateAccent = Color(0xFF64748B)
 
+    val topBarInset = LocalTopBarInsetPadding.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -233,7 +260,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = topBarInset + 12.dp,
             bottom = 148.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -322,6 +349,41 @@ fun SettingsScreen(
                     onClick = { showRecurringDialog = true },
                     testTag = "setting_recurring_entries"
                 )
+                HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+                // Haptic Feedback Toggle Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingsIconBadge(icon = Icons.Default.Vibration, tint = skyAccent)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Haptic Feedback",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = if (settings.hapticFeedbackEnabled) {
+                                "Tactile vibrations on switches, swipes & nav pills"
+                            } else {
+                                "Tactile vibrations are turned off"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (settings.hapticFeedbackEnabled) mutedText else Color(0xFF64748B)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IosSpringSwitch(
+                        checked = settings.hapticFeedbackEnabled,
+                        onCheckedChange = onSetHapticFeedback,
+                        modifier = Modifier.testTag("haptic_feedback_switch")
+                    )
+                }
             }
         }
 
@@ -511,6 +573,18 @@ fun SettingsScreen(
                 HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
 
                 // Backup & Restore JSON Block
+                val lastBackupLabel = remember(settings.lastBackupTimestampMillis) {
+                    DailyReminderScheduler.formatLastBackupLabel(settings.lastBackupTimestampMillis)
+                }
+                val isBackupOverdue = remember(settings.lastBackupTimestampMillis) {
+                    DailyReminderScheduler.isBackupOverdue(settings.lastBackupTimestampMillis)
+                }
+                val backupStatusDotColor = when {
+                    isBackupOverdue -> amberAccent
+                    settings.lastBackupTimestampMillis > 0L -> incomeHighlight
+                    else -> slateAccent
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -531,6 +605,64 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = mutedText
                             )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Last Backed Up Status Strip
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = innerBg.copy(alpha = 0.85f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isBackupOverdue) amberAccent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("last_backup_status_strip")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(backupStatusDotColor)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = lastBackupLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isBackupOverdue) amberAccent else Color(0xFFCBD5E1),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isBackupOverdue) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = amberAccent.copy(alpha = 0.18f)
+                                ) {
+                                    Text(
+                                        text = "Backup due",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = amberAccent,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -572,6 +704,68 @@ fun SettingsScreen(
                             Text("Restore JSON", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
+                }
+
+                HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+
+                // Scheduled Monthly Auto-Backup Reminder Toggle Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingsIconBadge(
+                        icon = Icons.Default.Schedule,
+                        tint = if (settings.monthlyBackupReminderEnabled) incomeHighlight else amberAccent
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Monthly Backup Reminder",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = when {
+                                settings.monthlyBackupReminderEnabled && isBackupOverdue ->
+                                    "Overdue — tap Backup JSON above to stay safe"
+                                settings.monthlyBackupReminderEnabled ->
+                                    "Monthly nudge active to export a fresh JSON backup"
+                                else ->
+                                    "Get a gentle monthly nudge to export a JSON backup"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when {
+                                settings.monthlyBackupReminderEnabled && isBackupOverdue -> amberAccent
+                                settings.monthlyBackupReminderEnabled -> skyAccent
+                                else -> mutedText
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IosSpringSwitch(
+                        checked = settings.monthlyBackupReminderEnabled,
+                        onCheckedChange = { enable ->
+                            if (!enable) {
+                                onSetMonthlyBackupReminder(false)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                backupReminderPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                onSetMonthlyBackupReminder(true)
+                                Toast.makeText(
+                                    context,
+                                    "Monthly backup reminder enabled",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.testTag("monthly_backup_reminder_switch")
+                    )
                 }
             }
         }
@@ -753,6 +947,56 @@ fun SettingsScreen(
                     onClick = { showHistoryDialog = true },
                     testTag = "setting_deleted_history"
                 )
+
+                HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
+
+                // Auto-Clean History Retention Segmented Control
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Auto-Clean History",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (settings.historyRetentionDays <= 0) {
+                            "Keep deleted entries forever until manually erased"
+                        } else {
+                            "Automatically remove deleted items older than ${settings.historyRetentionDays} days"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedText
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val retentionItems = remember {
+                        PaisaPreferencesManager.HISTORY_RETENTION_OPTIONS.map { (days, label) ->
+                            LiquidGlassSegmentItem(
+                                label = label,
+                                tintColor = Color(0xFFF59E0B),
+                                testTag = "history_retention_$days"
+                            )
+                        }
+                    }
+                    val selectedRetentionIdx = remember(settings.historyRetentionDays) {
+                        PaisaPreferencesManager.HISTORY_RETENTION_OPTIONS
+                            .indexOfFirst { it.first == settings.historyRetentionDays }
+                            .coerceAtLeast(0)
+                    }
+                    LiquidGlassSegmentedControl(
+                        items = retentionItems,
+                        selectedIndex = selectedRetentionIdx,
+                        onSelect = { idx ->
+                            val days = PaisaPreferencesManager.HISTORY_RETENTION_OPTIONS[idx].first
+                            onSetHistoryRetentionDays(days)
+                        },
+                        height = 40.dp,
+                        cornerRadius = 13.dp
+                    )
+                }
 
                 HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
 

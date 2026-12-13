@@ -60,6 +60,7 @@ import com.example.data.model.AccountType
 import com.example.security.AppLockConfig
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassActionPill
+import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.components.formatRollingAmount
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.AccountWithBalance
@@ -110,6 +111,8 @@ fun AccountsScreen(
 
     var accountPendingDelete by remember { mutableStateOf<AccountWithBalance?>(null) }
 
+    val topBarInset = LocalTopBarInsetPadding.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -117,7 +120,7 @@ fun AccountsScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = topBarInset + 12.dp,
             bottom = 148.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)

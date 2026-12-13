@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -62,8 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -72,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale as drawScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -212,19 +211,19 @@ fun PaisaBottomNav(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                // Soft bottom vignette so the floating liquid glass pill remains crisp over scrolled content
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            backgroundColor.copy(alpha = 0.26f),
-                            backgroundColor.copy(alpha = 0.56f)
-                        ),
-                        startY = 0f,
-                        endY = size.height
-                    )
+            .drawWithCache {
+                val vignetteBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        backgroundColor.copy(alpha = 0.26f),
+                        backgroundColor.copy(alpha = 0.56f)
+                    ),
+                    startY = 0f,
+                    endY = size.height
                 )
+                onDrawBehind {
+                    drawRect(brush = vignetteBrush)
+                }
             }
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -383,6 +382,7 @@ fun PaisaBottomNav(
                                     isHoldingLens = false
                                     // Regular tap
                                     if (downIndex != currentSelectedIndex) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         currentOnTabSelected(items[downIndex].tab)
                                     }
                                 }
@@ -485,7 +485,10 @@ fun PaisaBottomNav(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .minimumInteractiveComponentSize()
-                                .scale(pressScale)
+                                .graphicsLayer {
+                                    scaleX = pressScale
+                                    scaleY = pressScale
+                                }
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Tab
                                     selected = selectedTab == item.tab
@@ -509,17 +512,19 @@ fun PaisaBottomNav(
                                         Box(
                                             modifier = Modifier
                                                 .size(24.dp)
-                                                .drawBehind {
-                                                    drawCircle(
-                                                        brush = Brush.radialGradient(
-                                                            colors = listOf(
-                                                                Color.White.copy(alpha = 0.30f * iconGlowAlpha),
-                                                                Color(0xFFC8E4FF).copy(alpha = 0.10f * iconGlowAlpha),
-                                                                Color.Transparent
-                                                            ),
-                                                            radius = size.minDimension * 0.68f
-                                                        )
+                                                .graphicsLayer { alpha = iconGlowAlpha }
+                                                .drawWithCache {
+                                                    val glowBrush = Brush.radialGradient(
+                                                        colors = listOf(
+                                                            Color.White.copy(alpha = 0.30f),
+                                                            Color(0xFFC8E4FF).copy(alpha = 0.10f),
+                                                            Color.Transparent
+                                                        ),
+                                                        radius = size.minDimension * 0.68f
                                                     )
+                                                    onDrawBehind {
+                                                        drawCircle(brush = glowBrush)
+                                                    }
                                                 }
                                         )
                                     }
@@ -530,7 +535,10 @@ fun PaisaBottomNav(
                                         tint = iconTint,
                                         modifier = Modifier
                                             .size(20.dp)
-                                            .scale(iconScale)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
                                     )
                                 }
 
@@ -573,27 +581,27 @@ fun PaisaBottomNav(
     }
 }
 
+private val NavTrackBaseBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xFF0E131C).copy(alpha = 0.56f),
+        Color(0xFF070A0F).copy(alpha = 0.64f),
+        Color(0xFF05070B).copy(alpha = 0.68f)
+    )
+)
+
+private val NavTrackRimBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.26f),
+        Color.White.copy(alpha = 0.10f),
+        Color.White.copy(alpha = 0.16f)
+    )
+)
+
 @Composable
 private fun LiquidGlassTrack(
     shape: RoundedCornerShape,
     modifier: Modifier = Modifier
 ) {
-    val trackBaseBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF0E131C).copy(alpha = 0.56f),
-            Color(0xFF070A0F).copy(alpha = 0.64f),
-            Color(0xFF05070B).copy(alpha = 0.68f)
-        )
-    )
-
-    val trackRimBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.26f),
-            Color.White.copy(alpha = 0.10f),
-            Color.White.copy(alpha = 0.16f)
-        )
-    )
-
     Box(
         modifier = modifier
             .shadow(
@@ -603,17 +611,10 @@ private fun LiquidGlassTrack(
                 spotColor = Color.Black.copy(alpha = 0.78f)
             )
             .clip(shape)
-            .background(trackBaseBrush, shape)
-            .border(BorderStroke(1.dp, trackRimBrush), shape)
-    ) {
-        // Smooth internal frosted light diffusion (zero offscreen blur overhead)
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(shape)
-        ) {
-            drawRect(
-                brush = Brush.verticalGradient(
+            .background(NavTrackBaseBrush, shape)
+            .border(BorderStroke(1.dp, NavTrackRimBrush), shape)
+            .drawWithCache {
+                val diffusionBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.12f),
                         Color(0xFF94A3B8).copy(alpha = 0.03f),
@@ -621,9 +622,7 @@ private fun LiquidGlassTrack(
                         Color.White.copy(alpha = 0.05f)
                     )
                 )
-            )
-            drawRect(
-                brush = Brush.verticalGradient(
+                val topSheenBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.07f),
                         Color.Transparent
@@ -631,9 +630,12 @@ private fun LiquidGlassTrack(
                     startY = 0f,
                     endY = size.height * 0.42f
                 )
-            )
-        }
-    }
+                onDrawBehind {
+                    drawRect(brush = diffusionBrush)
+                    drawRect(brush = topSheenBrush)
+                }
+            }
+    )
 }
 
 @Composable
@@ -645,30 +647,34 @@ private fun LiquidGlassLens(
     liftAmount: Float,
     modifier: Modifier = Modifier
 ) {
-    val lensShape = RoundedCornerShape(cornerRadius)
+    val lensShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val motionSheenBoost = (stretchFactor * 0.08f + liftAmount * 0.08f).coerceAtMost(0.16f)
 
     // Outer optical rim: luminous silver-white along top and bottom domes, delicate along flanks
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = (0.78f + motionSheenBoost).coerceAtMost(0.95f)),
-            Color(0xFFD8ECFF).copy(alpha = 0.26f + liftAmount * 0.08f),
-            Color.White.copy(alpha = 0.20f + liftAmount * 0.06f),
-            Color(0xFFD0E6FF).copy(alpha = 0.30f + liftAmount * 0.08f),
-            Color.White.copy(alpha = (0.72f + motionSheenBoost).coerceAtMost(0.92f))
+    val rimBrush = remember(motionSheenBoost, liftAmount) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (0.78f + motionSheenBoost).coerceAtMost(0.95f)),
+                Color(0xFFD8ECFF).copy(alpha = 0.26f + liftAmount * 0.08f),
+                Color.White.copy(alpha = 0.20f + liftAmount * 0.06f),
+                Color(0xFFD0E6FF).copy(alpha = 0.30f + liftAmount * 0.08f),
+                Color.White.copy(alpha = (0.72f + motionSheenBoost).coerceAtMost(0.92f))
+            )
         )
-    )
+    }
 
     // Glossy translucent glass core matching the reference lens (more transparent so content softly shows through)
     val coreAlphaOffset = liftAmount * 0.06f
-    val coreBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF1A212C).copy(alpha = (0.56f - coreAlphaOffset).coerceAtLeast(0.46f)),
-            Color(0xFF070A0F).copy(alpha = (0.64f - coreAlphaOffset).coerceAtLeast(0.54f)),
-            Color(0xFF05070B).copy(alpha = (0.68f - coreAlphaOffset).coerceAtLeast(0.58f)),
-            Color(0xFF161D28).copy(alpha = (0.58f - coreAlphaOffset).coerceAtLeast(0.48f))
+    val coreBrush = remember(coreAlphaOffset) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF1A212C).copy(alpha = (0.56f - coreAlphaOffset).coerceAtLeast(0.46f)),
+                Color(0xFF070A0F).copy(alpha = (0.64f - coreAlphaOffset).coerceAtLeast(0.54f)),
+                Color(0xFF05070B).copy(alpha = (0.68f - coreAlphaOffset).coerceAtLeast(0.58f)),
+                Color(0xFF161D28).copy(alpha = (0.58f - coreAlphaOffset).coerceAtLeast(0.48f))
+            )
         )
-    )
+    }
 
     Box(
         modifier = modifier
@@ -683,56 +689,37 @@ private fun LiquidGlassLens(
             .clip(lensShape)
             .background(coreBrush, lensShape)
             .border(BorderStroke(1.1.dp + (0.35.dp * liftAmount), rimBrush), lensShape)
-    ) {
-        // Single-pass optical caustics, smooth elliptical glass domes & specular meniscus highlights
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(lensShape)
-        ) {
-            val w = size.width
-            val h = size.height
-            val cr = cornerRadius.toPx()
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val cr = cornerRadius.toPx()
+                val topPivot = Offset(w * 0.5f, 0f)
+                val bottomPivot = Offset(w * 0.5f, h)
+                val center = Offset(w * 0.5f, h * 0.5f)
+                val domeRadius = h * 0.52f
+                val cavityRadius = minOf(w, h) * 0.50f
 
-            // Top dome smooth elliptical frosted caustic band
-            drawScale(scaleX = 1.45f, scaleY = 0.55f, pivot = Offset(w * 0.5f, 0f)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = (0.58f + motionSheenBoost).coerceAtMost(0.80f)),
-                            0.42f to Color(0xFFD6EAFF).copy(alpha = 0.24f + liftAmount * 0.05f),
-                            0.76f to Color(0xFFD6EAFF).copy(alpha = 0.06f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, 0f),
-                        radius = h * 0.52f
+                val topDomeBrush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = (0.58f + motionSheenBoost).coerceAtMost(0.80f)),
+                        0.42f to Color(0xFFD6EAFF).copy(alpha = 0.24f + liftAmount * 0.05f),
+                        0.76f to Color(0xFFD6EAFF).copy(alpha = 0.06f),
+                        1.0f to Color.Transparent
                     ),
-                    radius = h * 0.52f,
-                    center = Offset(w * 0.5f, 0f)
+                    center = topPivot,
+                    radius = domeRadius
                 )
-            }
-
-            // Bottom dome smooth elliptical frosted caustic reflection
-            drawScale(scaleX = 1.45f, scaleY = 0.55f, pivot = Offset(w * 0.5f, h)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = (0.52f + motionSheenBoost).coerceAtMost(0.74f)),
-                            0.42f to Color(0xFFC8E2FF).copy(alpha = 0.22f + liftAmount * 0.05f),
-                            0.76f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, h),
-                        radius = h * 0.52f
+                val bottomDomeBrush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = (0.52f + motionSheenBoost).coerceAtMost(0.74f)),
+                        0.42f to Color(0xFFC8E2FF).copy(alpha = 0.22f + liftAmount * 0.05f),
+                        0.76f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
+                        1.0f to Color.Transparent
                     ),
-                    radius = h * 0.52f,
-                    center = Offset(w * 0.5f, h)
+                    center = bottomPivot,
+                    radius = domeRadius
                 )
-            }
-
-            // Subtle left & right internal edge refraction highlights
-            drawRect(
-                brush = Brush.horizontalGradient(
+                val leftEdgeBrush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.14f + motionSheenBoost * 0.4f),
                         Color.Transparent
@@ -740,9 +727,7 @@ private fun LiquidGlassLens(
                     startX = 0f,
                     endX = w * 0.18f
                 )
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(
+                val rightEdgeBrush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.White.copy(alpha = 0.14f + motionSheenBoost * 0.4f)
@@ -750,26 +735,16 @@ private fun LiquidGlassLens(
                     startX = w * 0.82f,
                     endX = w
                 )
-            )
-
-            // Soft central optical cavity keeps active icon & label ultra-crisp while preserving translucency
-            drawCircle(
-                brush = Brush.radialGradient(
+                val cavityBrush = Brush.radialGradient(
                     colors = listOf(
                         Color(0xFF04060A).copy(alpha = 0.44f),
                         Color(0xFF06090F).copy(alpha = 0.20f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.5f, h * 0.5f),
-                    radius = minOf(w, h) * 0.50f
-                ),
-                radius = minOf(w, h) * 0.50f,
-                center = Offset(w * 0.5f, h * 0.5f)
-            )
-
-            // Fine top-edge specular crescent
-            drawRoundRect(
-                brush = Brush.verticalGradient(
+                    center = center,
+                    radius = cavityRadius
+                )
+                val topCrescentBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = (0.42f + liftAmount * 0.12f).coerceAtMost(0.60f)),
                         Color.White.copy(alpha = 0.09f),
@@ -777,15 +752,8 @@ private fun LiquidGlassLens(
                     ),
                     startY = 0f,
                     endY = h * 0.19f
-                ),
-                topLeft = Offset(1.dp.toPx(), 0.8.dp.toPx()),
-                size = Size(w - 2.dp.toPx(), h * 0.22f),
-                cornerRadius = CornerRadius(cr, cr)
-            )
-
-            // Fine bottom-edge bounce reflection
-            drawRoundRect(
-                brush = Brush.verticalGradient(
+                )
+                val bottomBounceBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.White.copy(alpha = 0.08f),
@@ -793,26 +761,52 @@ private fun LiquidGlassLens(
                     ),
                     startY = h * 0.81f,
                     endY = h
-                ),
-                topLeft = Offset(1.dp.toPx(), h * 0.78f),
-                size = Size(w - 2.dp.toPx(), h * 0.21f),
-                cornerRadius = CornerRadius(cr, cr)
-            )
-
-            // Subtle recessed inner contour ring for thick curved-glass feel
-            drawRoundRect(
-                brush = Brush.verticalGradient(
+                )
+                val contourBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Black.copy(alpha = 0.35f),
                         Color.Transparent,
                         Color.Black.copy(alpha = 0.30f)
                     )
-                ),
-                topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
-                size = Size(w - 4.dp.toPx(), h - 4.dp.toPx()),
-                cornerRadius = CornerRadius((cr - 2.dp.toPx()).coerceAtLeast(0f)),
-                style = Stroke(width = 1.dp.toPx())
-            )
-        }
-    }
+                )
+                val dp1 = 1.dp.toPx()
+                val dp08 = 0.8.dp.toPx()
+                val dp2 = 2.dp.toPx()
+                val dp4 = 4.dp.toPx()
+                val cornerObj = CornerRadius(cr, cr)
+                val innerCorner = CornerRadius((cr - dp2).coerceAtLeast(0f))
+                val contourStroke = Stroke(width = dp1)
+
+                onDrawBehind {
+                    drawScale(scaleX = 1.45f, scaleY = 0.55f, pivot = topPivot) {
+                        drawCircle(brush = topDomeBrush, radius = domeRadius, center = topPivot)
+                    }
+                    drawScale(scaleX = 1.45f, scaleY = 0.55f, pivot = bottomPivot) {
+                        drawCircle(brush = bottomDomeBrush, radius = domeRadius, center = bottomPivot)
+                    }
+                    drawRect(brush = leftEdgeBrush)
+                    drawRect(brush = rightEdgeBrush)
+                    drawCircle(brush = cavityBrush, radius = cavityRadius, center = center)
+                    drawRoundRect(
+                        brush = topCrescentBrush,
+                        topLeft = Offset(dp1, dp08),
+                        size = Size((w - dp2).coerceAtLeast(0f), h * 0.22f),
+                        cornerRadius = cornerObj
+                    )
+                    drawRoundRect(
+                        brush = bottomBounceBrush,
+                        topLeft = Offset(dp1, h * 0.78f),
+                        size = Size((w - dp2).coerceAtLeast(0f), h * 0.21f),
+                        cornerRadius = cornerObj
+                    )
+                    drawRoundRect(
+                        brush = contourBrush,
+                        topLeft = Offset(dp2, dp2),
+                        size = Size((w - dp4).coerceAtLeast(0f), (h - dp4).coerceAtLeast(0f)),
+                        cornerRadius = innerCorner,
+                        style = contourStroke
+                    )
+                }
+            }
+    )
 }

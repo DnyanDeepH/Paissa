@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +25,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -40,8 +41,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.viewmodel.DailySpending
-import java.text.NumberFormat
+import com.example.util.FormatCache
 import java.util.Locale
+
+private val HighlightedWeeklyBarBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFF38BDF8), Color(0xFF0284C7))
+)
+private val MutedWeeklyBarBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFF64748B), Color(0xFF475569))
+)
+private val WeeklyBarShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+private val WeeklyTrackShape = RoundedCornerShape(6.dp)
 
 @Composable
 fun PaisaWeeklyBarChart(
@@ -51,10 +61,12 @@ fun PaisaWeeklyBarChart(
 ) {
     val haptic = LocalHapticFeedback.current
     var selectedDayIndex by remember(trends) { mutableStateOf<Int?>(null) }
-    var isEntered by remember { mutableStateOf(false) }
+    var isEntered by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        isEntered = true
+        if (!isEntered) {
+            isEntered = true
+        }
     }
 
     val weekTotal = remember(trends) { trends.sumOf { it.amount } }
@@ -66,12 +78,6 @@ fun PaisaWeeklyBarChart(
     val maxAmount = remember(trends) {
         val max = trends.maxOfOrNull { it.amount } ?: 0.0
         if (max <= 0.0) 1000.0 else max
-    }
-
-    val currencyFormatter = remember {
-        NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = 0
-        }
     }
 
     val cardBg = Color(0xFF131923)
@@ -110,7 +116,7 @@ fun PaisaWeeklyBarChart(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Avg $currencySymbol${currencyFormatter.format(animDailyAvg)}/day",
+                        text = "Avg $currencySymbol${FormatCache.formatCurrencyWhole(animDailyAvg)}/day",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = mutedText
                     )
@@ -126,9 +132,9 @@ fun PaisaWeeklyBarChart(
                 ) {
                     Text(
                         text = if (selectedDay != null) {
-                            "${selectedDay.dayLabel}: $currencySymbol${currencyFormatter.format(selectedDay.amount)}"
+                            "${selectedDay.dayLabel}: $currencySymbol${FormatCache.formatCurrencyWhole(selectedDay.amount)}"
                         } else {
-                            "$currencySymbol${currencyFormatter.format(animWeekTotal)} total"
+                            "$currencySymbol${FormatCache.formatCurrencyWhole(animWeekTotal)} total"
                         },
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
@@ -152,25 +158,25 @@ fun PaisaWeeklyBarChart(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 14.dp)
                 ) {
-                    // Horizontal dashed reference lines aligned with bar plot area
-                    Canvas(
+                    // Horizontal dashed reference lines aligned with bar plot area (cached PathEffect)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(96.dp)
                             .padding(top = 18.dp)
-                    ) {
-                        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-                        listOf(0f, 0.5f, 1f).forEach { frac ->
-                            val y = size.height * frac
-                            drawLine(
-                                color = Color.White.copy(alpha = if (frac == 1f) 0.10f else 0.06f),
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = if (frac < 1f) dash else null
-                            )
-                        }
-                    }
+                            .drawWithCache {
+                                val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                                val strokePx = 1.dp.toPx()
+                                val subtleLine = Color.White.copy(alpha = 0.06f)
+                                val baseLine = Color.White.copy(alpha = 0.10f)
+                                onDrawBehind {
+                                    drawLine(subtleLine, Offset(0f, 0f), Offset(size.width, 0f), strokePx, pathEffect = dash)
+                                    val midY = size.height * 0.5f
+                                    drawLine(subtleLine, Offset(0f, midY), Offset(size.width, midY), strokePx, pathEffect = dash)
+                                    drawLine(baseLine, Offset(0f, size.height), Offset(size.width, size.height), strokePx)
+                                }
+                            }
+                    )
 
                     Row(
                         modifier = Modifier
@@ -247,7 +253,7 @@ fun PaisaWeeklyBarChart(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(86.dp)
-                                            .clip(RoundedCornerShape(6.dp))
+                                            .clip(WeeklyTrackShape)
                                             .background(trackBg.copy(alpha = 0.55f))
                                     )
 
@@ -258,15 +264,10 @@ fun PaisaWeeklyBarChart(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(effectiveHeight.dp)
-                                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                                .clip(WeeklyBarShape)
                                                 .background(
-                                                    Brush.verticalGradient(
-                                                        colors = if (isHighlighted) {
-                                                            listOf(skyAccent, skyDeep)
-                                                        } else {
-                                                            listOf(Color(0xFF64748B), Color(0xFF475569))
-                                                        }
-                                                    )
+                                                    if (isHighlighted) HighlightedWeeklyBarBrush
+                                                    else MutedWeeklyBarBrush
                                                 )
                                         )
                                     } else {

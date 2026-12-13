@@ -39,6 +39,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,10 +52,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,6 +75,7 @@ import com.example.ui.components.CollapsingFrostedTopBar
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.FrostedGlassFab
 import com.example.ui.components.LiquidGlassUndoToast
+import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.components.PaisaBottomNav
 import com.example.ui.screens.AccountsScreen
 import com.example.ui.screens.AddAccountDialog
@@ -82,6 +89,7 @@ import com.example.ui.screens.PeopleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.viewmodel.PaisaTab
 import com.example.ui.viewmodel.PaisaViewModel
+import com.example.util.PaisaHapticFeedback
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -117,11 +125,19 @@ fun PaisaApp(
         }
     }
 
-    val topBarSubtitle = when (uiState.currentTab) {
-        PaisaTab.OVERVIEW -> "Personal Ledger"
-        PaisaTab.ANALYTICS -> "Financial Analytics"
-        PaisaTab.PEOPLE -> uiState.selectedPersonForRecord ?: "People Ledger"
-        PaisaTab.ACCOUNTS -> if (uiState.showSettingsScreen) "App Settings" else "Accounts & Wallets"
+    val (topBarTitle, topBarSubtitle) = when (uiState.currentTab) {
+        PaisaTab.OVERVIEW -> "Paisa" to "Personal Ledger"
+        PaisaTab.ANALYTICS -> "Analytics" to "Financial Insights"
+        PaisaTab.PEOPLE -> if (uiState.selectedPersonForRecord != null) {
+            uiState.selectedPersonForRecord!! to "Person Ledger"
+        } else {
+            "People" to "Shared Ledger"
+        }
+        PaisaTab.ACCOUNTS -> if (uiState.showSettingsScreen) {
+            "Settings" to "App Preferences"
+        } else {
+            "Accounts" to "Wallets & Cards"
+        }
     }
 
     // Scroll-aware header collapse & auto-hiding FAB tracker:
@@ -133,6 +149,14 @@ fun PaisaApp(
         scrollTracker.reset()
     }
 
+    val context = LocalContext.current
+    val view = LocalView.current
+    val hardwareHaptic = remember(context, view) { PaisaHapticFeedback(context, view) }
+    val effectiveHaptic = remember(uiState.settings.hapticFeedbackEnabled, hardwareHaptic) {
+        if (uiState.settings.hapticFeedbackEnabled) hardwareHaptic else NoOpHapticFeedback
+    }
+
+    CompositionLocalProvider(LocalHapticFeedback provides effectiveHaptic) {
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
@@ -140,8 +164,11 @@ fun PaisaApp(
                 .nestedScroll(scrollTracker),
             topBar = {
                 ScrollAwareTopBar(
+                    title = topBarTitle,
                     subtitle = topBarSubtitle,
                     isCollapsedProvider = { scrollTracker.isHeaderCollapsed },
+                    hideBalances = uiState.hideBalances,
+                    onToggleHideBalances = { viewModel.toggleHideBalances() },
                     onExportPdfClick = { viewModel.openExportPdfDialog() }
                 )
             },
@@ -165,10 +192,11 @@ fun PaisaApp(
                 }
             }
         ) { innerPadding ->
+            CompositionLocalProvider(
+                LocalTopBarInsetPadding provides innerPadding.calculateTopPadding()
+            ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = innerPadding.calculateTopPadding())
+                modifier = Modifier.fillMaxSize()
             ) {
                 AnimatedContent(
                     targetState = uiState.currentTab,
@@ -267,6 +295,14 @@ fun PaisaApp(
                             onSetPdfDefaults = { holder, currency, dateFmt ->
                                 viewModel.setPdfDefaults(holder, currency, dateFmt)
                             },
+                            onSetHapticFeedback = { enabled ->
+                                viewModel.setHapticFeedbackEnabled(enabled)
+                                if (enabled) {
+                                    hardwareHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                            onSetHistoryRetentionDays = { viewModel.setHistoryRetentionDays(it) },
+                            onSetMonthlyBackupReminder = { viewModel.setMonthlyBackupReminder(it) },
                             onAddCategory = { name, type -> viewModel.addCustomCategory(name, type) },
                             onRenameCategory = { key, newName, isCustom, type ->
                                 viewModel.renameCategory(key, newName, isCustom, type)
@@ -304,12 +340,7 @@ fun PaisaApp(
                 }
             }
         }
-
-                // Subtle Frosted Top Edge Scrim Veil while content scrolls underneath the header
-                ScrollAwareTopFrostVeil(
-                    isCollapsedProvider = { scrollTracker.isHeaderCollapsed },
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
+            }
             }
         }
 
@@ -519,6 +550,11 @@ fun PaisaApp(
             )
         }
     }
+    }
+}
+
+private object NoOpHapticFeedback : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
 
 private val TopFrostVeilBrush = Brush.verticalGradient(
@@ -590,36 +626,21 @@ private class PaisaScrollTracker : NestedScrollConnection {
 
 @Composable
 private fun ScrollAwareTopBar(
+    title: String,
     subtitle: String,
     isCollapsedProvider: () -> Boolean,
+    hideBalances: Boolean,
+    onToggleHideBalances: () -> Unit,
     onExportPdfClick: () -> Unit
 ) {
     CollapsingFrostedTopBar(
+        title = title,
         subtitle = subtitle,
         isCollapsed = isCollapsedProvider(),
+        hideBalances = hideBalances,
+        onToggleHideBalances = onToggleHideBalances,
         onExportPdfClick = onExportPdfClick
     )
-}
-
-@Composable
-private fun ScrollAwareTopFrostVeil(
-    isCollapsedProvider: () -> Boolean,
-    modifier: Modifier = Modifier
-) {
-    val headerFrostAlpha by animateFloatAsState(
-        targetValue = if (isCollapsedProvider()) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "header_frost_veil"
-    )
-    if (headerFrostAlpha > 0.01f) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(18.dp)
-                .graphicsLayer { alpha = headerFrostAlpha }
-                .background(TopFrostVeilBrush)
-        )
-    }
 }
 
 @Composable

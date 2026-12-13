@@ -110,6 +110,12 @@ class PaisaRepository(
         deletedTransactionDao?.clearAll()
     }
 
+    suspend fun pruneDeletedHistoryOlderThan(days: Int) = withContext(Dispatchers.IO) {
+        if (days <= 0) return@withContext
+        val cutoffMillis = System.currentTimeMillis() - (days.toLong() * 86_400_000L)
+        deletedTransactionDao?.deleteOlderThan(cutoffMillis)
+    }
+
     suspend fun getAllRecurringEntriesSnapshot(): List<RecurringEntryEntity> = withContext(Dispatchers.IO) {
         recurringEntryDao?.getAllRecurringEntriesSnapshot() ?: emptyList()
     }

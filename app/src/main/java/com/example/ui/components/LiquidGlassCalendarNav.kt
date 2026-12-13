@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,8 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale as drawScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -57,9 +56,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private val CalendarGlassCoreBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xFF1A212C).copy(alpha = 0.56f),
+        Color(0xFF070A0F).copy(alpha = 0.64f),
+        Color(0xFF05070B).copy(alpha = 0.68f),
+        Color(0xFF161D28).copy(alpha = 0.58f)
+    )
+)
+
+private val CalendarPillShape = RoundedCornerShape(24.dp)
+
 /**
  * Apple-style Liquid Glass Month / Calendar Navigation Bar:
- * Matches the translucent frosted optical lens aesthetic of PaisaBottomNav and Liquid Glass FABs.
+ * Uses drawWithCache & graphicsLayer for zero per-frame allocations during scrolling.
  */
 @Composable
 fun LiquidGlassCalendarNavBar(
@@ -169,30 +179,26 @@ private fun LiquidGlassCircleButton(
     val sheenBoost = pressLift * 0.12f
     val shape = CircleShape
 
-    val coreBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF1A212C).copy(alpha = 0.56f),
-            Color(0xFF070A0F).copy(alpha = 0.64f),
-            Color(0xFF05070B).copy(alpha = 0.68f),
-            Color(0xFF161D28).copy(alpha = 0.58f)
+    val rimBrush = remember(sheenBoost, pressLift) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (0.78f + sheenBoost).coerceAtMost(0.95f)),
+                Color(0xFFD8ECFF).copy(alpha = 0.26f + pressLift * 0.08f),
+                Color.White.copy(alpha = 0.18f + pressLift * 0.06f),
+                Color(0xFFD0E6FF).copy(alpha = 0.28f + pressLift * 0.08f),
+                Color.White.copy(alpha = (0.72f + sheenBoost).coerceAtMost(0.92f))
+            )
         )
-    )
-
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = (0.78f + sheenBoost).coerceAtMost(0.95f)),
-            Color(0xFFD8ECFF).copy(alpha = 0.26f + pressLift * 0.08f),
-            Color.White.copy(alpha = 0.18f + pressLift * 0.06f),
-            Color(0xFFD0E6FF).copy(alpha = 0.28f + pressLift * 0.08f),
-            Color.White.copy(alpha = (0.72f + sheenBoost).coerceAtMost(0.92f))
-        )
-    )
+    }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .scale(pressScale)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .shadow(
                 elevation = 10.dp + (2.dp * pressLift),
                 shape = shape,
@@ -200,72 +206,47 @@ private fun LiquidGlassCircleButton(
                 spotColor = Color.Black.copy(alpha = 0.78f)
             )
             .clip(shape)
-            .background(coreBrush, shape)
+            .background(CalendarGlassCoreBrush, shape)
             .border(BorderStroke(1.2.dp, rimBrush), shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
-            )
-    ) {
-        // Single-pass smooth optical caustics, specular crescents & inner depth contour
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(shape)
-        ) {
-            val w = this.size.width
-            val h = this.size.height
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val topPivot = Offset(w * 0.5f, 0f)
+                val bottomPivot = Offset(w * 0.5f, h)
+                val center = Offset(w * 0.5f, h * 0.5f)
+                val domeRadius = h * 0.54f
+                val cavityRadius = this.size.minDimension * 0.45f
 
-            drawScale(scaleX = 1.35f, scaleY = 0.58f, pivot = Offset(w * 0.5f, 0f)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = (0.58f + sheenBoost).coerceAtMost(0.80f)),
-                            0.45f to Color(0xFFD6EAFF).copy(alpha = 0.24f),
-                            0.78f to Color(0xFFD6EAFF).copy(alpha = 0.05f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, 0f),
-                        radius = h * 0.54f
+                val topDome = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = (0.58f + sheenBoost).coerceAtMost(0.80f)),
+                        0.45f to Color(0xFFD6EAFF).copy(alpha = 0.24f),
+                        0.78f to Color(0xFFD6EAFF).copy(alpha = 0.05f),
+                        1.0f to Color.Transparent
                     ),
-                    radius = h * 0.54f,
-                    center = Offset(w * 0.5f, 0f)
+                    center = topPivot,
+                    radius = domeRadius
                 )
-            }
-
-            drawScale(scaleX = 1.35f, scaleY = 0.58f, pivot = Offset(w * 0.5f, h)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = (0.52f + sheenBoost).coerceAtMost(0.74f)),
-                            0.45f to Color(0xFFC8E2FF).copy(alpha = 0.22f),
-                            0.78f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, h),
-                        radius = h * 0.54f
+                val bottomDome = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = (0.52f + sheenBoost).coerceAtMost(0.74f)),
+                        0.45f to Color(0xFFC8E2FF).copy(alpha = 0.22f),
+                        0.78f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
+                        1.0f to Color.Transparent
                     ),
-                    radius = h * 0.54f,
-                    center = Offset(w * 0.5f, h)
+                    center = bottomPivot,
+                    radius = domeRadius
                 )
-            }
-
-            drawCircle(
-                brush = Brush.radialGradient(
+                val cavity = Brush.radialGradient(
                     colors = listOf(
                         Color(0xFF04060A).copy(alpha = 0.42f),
                         Color(0xFF06090F).copy(alpha = 0.18f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.5f, h * 0.5f),
-                    radius = this.size.minDimension * 0.45f
+                    center = center,
+                    radius = cavityRadius
                 )
-            )
-
-            drawOval(
-                brush = Brush.verticalGradient(
+                val topCrescent = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = (0.42f + sheenBoost).coerceAtMost(0.60f)),
                         Color.White.copy(alpha = 0.08f),
@@ -273,13 +254,8 @@ private fun LiquidGlassCircleButton(
                     ),
                     startY = 0f,
                     endY = h * 0.24f
-                ),
-                topLeft = Offset(w * 0.12f, 0.8.dp.toPx()),
-                size = Size(w * 0.76f, h * 0.25f)
-            )
-
-            drawOval(
-                brush = Brush.verticalGradient(
+                )
+                val bottomBounce = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.White.copy(alpha = 0.08f),
@@ -287,39 +263,62 @@ private fun LiquidGlassCircleButton(
                     ),
                     startY = h * 0.76f,
                     endY = h
-                ),
-                topLeft = Offset(w * 0.14f, h * 0.75f),
-                size = Size(w * 0.72f, h * 0.24f)
-            )
-
-            drawCircle(
-                brush = Brush.verticalGradient(
+                )
+                val contour = Brush.verticalGradient(
                     colors = listOf(
                         Color.Black.copy(alpha = 0.32f),
                         Color.Transparent,
                         Color.Black.copy(alpha = 0.26f)
                     )
-                ),
-                radius = (this.size.minDimension / 2f) - 1.8.dp.toPx(),
-                style = Stroke(width = 0.9.dp.toPx())
-            )
-        }
+                )
+                val dp08 = 0.8.dp.toPx()
+                val contourRadius = (this.size.minDimension / 2f) - 1.8.dp.toPx()
+                val contourStroke = Stroke(width = 0.9.dp.toPx())
 
-        // Layer 3: Subtle white icon luminescence
+                onDrawBehind {
+                    drawScale(scaleX = 1.35f, scaleY = 0.58f, pivot = topPivot) {
+                        drawCircle(brush = topDome, radius = domeRadius, center = topPivot)
+                    }
+                    drawScale(scaleX = 1.35f, scaleY = 0.58f, pivot = bottomPivot) {
+                        drawCircle(brush = bottomDome, radius = domeRadius, center = bottomPivot)
+                    }
+                    drawCircle(brush = cavity, radius = cavityRadius, center = center)
+                    drawOval(
+                        brush = topCrescent,
+                        topLeft = Offset(w * 0.12f, dp08),
+                        size = Size(w * 0.76f, h * 0.25f)
+                    )
+                    drawOval(
+                        brush = bottomBounce,
+                        topLeft = Offset(w * 0.14f, h * 0.75f),
+                        size = Size(w * 0.72f, h * 0.24f)
+                    )
+                    drawCircle(brush = contour, radius = contourRadius, style = contourStroke)
+                }
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+    ) {
+        // Subtle white icon luminescence (cached brush)
         Box(
             modifier = Modifier
                 .size(26.dp)
-                .drawBehind {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.24f + pressLift * 0.10f),
-                                Color(0xFFC8E4FF).copy(alpha = 0.08f),
-                                Color.Transparent
-                            ),
-                            radius = this.size.minDimension * 0.65f
-                        )
+                .drawWithCache {
+                    val halo = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.24f + pressLift * 0.10f),
+                            Color(0xFFC8E4FF).copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        radius = this.size.minDimension * 0.65f
                     )
+                    onDrawBehind {
+                        drawCircle(brush = halo)
+                    }
                 }
         )
 
@@ -351,32 +350,27 @@ private fun LiquidGlassPillButton(
     )
 
     val sheenBoost = pressLift * 0.12f
-    val pillCorner = 24.dp
-    val shape = RoundedCornerShape(pillCorner)
+    val shape = CalendarPillShape
 
-    val coreBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF1A212C).copy(alpha = 0.56f),
-            Color(0xFF070A0F).copy(alpha = 0.64f),
-            Color(0xFF05070B).copy(alpha = 0.68f),
-            Color(0xFF161D28).copy(alpha = 0.58f)
+    val rimBrush = remember(sheenBoost, pressLift) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (0.80f + sheenBoost).coerceAtMost(0.95f)),
+                Color(0xFFD8ECFF).copy(alpha = 0.26f + pressLift * 0.08f),
+                Color.White.copy(alpha = 0.18f + pressLift * 0.06f),
+                Color(0xFFD0E6FF).copy(alpha = 0.28f + pressLift * 0.08f),
+                Color.White.copy(alpha = (0.74f + sheenBoost).coerceAtMost(0.92f))
+            )
         )
-    )
-
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = (0.80f + sheenBoost).coerceAtMost(0.95f)),
-            Color(0xFFD8ECFF).copy(alpha = 0.26f + pressLift * 0.08f),
-            Color.White.copy(alpha = 0.18f + pressLift * 0.06f),
-            Color(0xFFD0E6FF).copy(alpha = 0.28f + pressLift * 0.08f),
-            Color.White.copy(alpha = (0.74f + sheenBoost).coerceAtMost(0.92f))
-        )
-    )
+    }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .scale(pressScale)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .shadow(
                 elevation = 12.dp + (2.dp * pressLift),
                 shape = shape,
@@ -384,96 +378,58 @@ private fun LiquidGlassPillButton(
                 spotColor = Color.Black.copy(alpha = 0.80f)
             )
             .clip(shape)
-            .background(coreBrush, shape)
+            .background(CalendarGlassCoreBrush, shape)
             .border(BorderStroke(1.25.dp, rimBrush), shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
-            )
-    ) {
-        // Single-pass smooth elliptical optical caustics, specular highlights & inner recessed contour
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(shape)
-        ) {
-            val w = this.size.width
-            val h = this.size.height
-            val cr = h / 2f
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val cr = h / 2f
+                val topPivot = Offset(w * 0.5f, 0f)
+                val bottomPivot = Offset(w * 0.5f, h)
+                val center = Offset(w * 0.5f, h * 0.5f)
+                val domeRadius = h * 0.56f
+                val cavityRadius = h * 0.48f
 
-            // Top smooth elliptical frosted caustic refraction band
-            drawScale(scaleX = 2.4f, scaleY = 0.56f, pivot = Offset(w * 0.5f, 0f)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = (0.58f + sheenBoost).coerceAtMost(0.80f)),
-                            0.45f to Color(0xFFD6EAFF).copy(alpha = 0.24f),
-                            0.78f to Color(0xFFD6EAFF).copy(alpha = 0.05f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, 0f),
-                        radius = h * 0.56f
+                val topDome = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = (0.58f + sheenBoost).coerceAtMost(0.80f)),
+                        0.45f to Color(0xFFD6EAFF).copy(alpha = 0.24f),
+                        0.78f to Color(0xFFD6EAFF).copy(alpha = 0.05f),
+                        1.0f to Color.Transparent
                     ),
-                    radius = h * 0.56f,
-                    center = Offset(w * 0.5f, 0f)
+                    center = topPivot,
+                    radius = domeRadius
                 )
-            }
-
-            // Bottom smooth elliptical frosted caustic reflection band
-            drawScale(scaleX = 2.4f, scaleY = 0.56f, pivot = Offset(w * 0.5f, h)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = (0.52f + sheenBoost).coerceAtMost(0.74f)),
-                            0.45f to Color(0xFFC8E2FF).copy(alpha = 0.22f),
-                            0.78f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, h),
-                        radius = h * 0.56f
+                val bottomDome = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = (0.52f + sheenBoost).coerceAtMost(0.74f)),
+                        0.45f to Color(0xFFC8E2FF).copy(alpha = 0.22f),
+                        0.78f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
+                        1.0f to Color.Transparent
                     ),
-                    radius = h * 0.56f,
-                    center = Offset(w * 0.5f, h)
+                    center = bottomPivot,
+                    radius = domeRadius
                 )
-            }
-
-            // Subtle left & right curved-edge glass highlights
-            drawRect(
-                brush = Brush.horizontalGradient(
+                val leftEdge = Brush.horizontalGradient(
                     colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
                     startX = 0f,
                     endX = w * 0.14f
                 )
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(
+                val rightEdge = Brush.horizontalGradient(
                     colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.14f)),
                     startX = w * 0.86f,
                     endX = w
                 )
-            )
-
-            // Soft central dark optical cavity for crystal-clear white month text
-            drawScale(scaleX = 2.1f, scaleY = 0.85f, pivot = Offset(w * 0.5f, h * 0.5f)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF04060A).copy(alpha = 0.44f),
-                            Color(0xFF06090F).copy(alpha = 0.20f),
-                            Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, h * 0.5f),
-                        radius = h * 0.48f
+                val cavity = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF04060A).copy(alpha = 0.44f),
+                        Color(0xFF06090F).copy(alpha = 0.20f),
+                        Color.Transparent
                     ),
-                    radius = h * 0.48f,
-                    center = Offset(w * 0.5f, h * 0.5f)
+                    center = center,
+                    radius = cavityRadius
                 )
-            }
-
-            drawRoundRect(
-                brush = Brush.verticalGradient(
+                val topCrescent = Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = (0.42f + sheenBoost).coerceAtMost(0.60f)),
                         Color.White.copy(alpha = 0.09f),
@@ -481,14 +437,8 @@ private fun LiquidGlassPillButton(
                     ),
                     startY = 0f,
                     endY = h * 0.24f
-                ),
-                topLeft = Offset(1.dp.toPx(), 0.8.dp.toPx()),
-                size = Size(w - 2.dp.toPx(), h * 0.26f),
-                cornerRadius = CornerRadius(cr, cr)
-            )
-
-            drawRoundRect(
-                brush = Brush.verticalGradient(
+                )
+                val bottomBounce = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
                         Color.White.copy(alpha = 0.08f),
@@ -496,27 +446,63 @@ private fun LiquidGlassPillButton(
                     ),
                     startY = h * 0.76f,
                     endY = h
-                ),
-                topLeft = Offset(1.dp.toPx(), h * 0.74f),
-                size = Size(w - 2.dp.toPx(), h * 0.25f),
-                cornerRadius = CornerRadius(cr, cr)
-            )
-
-            drawRoundRect(
-                brush = Brush.verticalGradient(
+                )
+                val contour = Brush.verticalGradient(
                     colors = listOf(
                         Color.Black.copy(alpha = 0.34f),
                         Color.Transparent,
                         Color.Black.copy(alpha = 0.28f)
                     )
-                ),
-                topLeft = Offset(1.8.dp.toPx(), 1.8.dp.toPx()),
-                size = Size(w - 3.6.dp.toPx(), h - 3.6.dp.toPx()),
-                cornerRadius = CornerRadius((cr - 1.8.dp.toPx()).coerceAtLeast(0f)),
-                style = Stroke(width = 1.dp.toPx())
-            )
-        }
+                )
+                val dp1 = 1.dp.toPx()
+                val dp08 = 0.8.dp.toPx()
+                val dp2 = 2.dp.toPx()
+                val dp18 = 1.8.dp.toPx()
+                val dp36 = 3.6.dp.toPx()
+                val cornerObj = CornerRadius(cr, cr)
+                val innerCorner = CornerRadius((cr - dp18).coerceAtLeast(0f))
+                val contourStroke = Stroke(width = dp1)
 
+                onDrawBehind {
+                    drawScale(scaleX = 2.4f, scaleY = 0.56f, pivot = topPivot) {
+                        drawCircle(brush = topDome, radius = domeRadius, center = topPivot)
+                    }
+                    drawScale(scaleX = 2.4f, scaleY = 0.56f, pivot = bottomPivot) {
+                        drawCircle(brush = bottomDome, radius = domeRadius, center = bottomPivot)
+                    }
+                    drawRect(brush = leftEdge)
+                    drawRect(brush = rightEdge)
+                    drawScale(scaleX = 2.1f, scaleY = 0.85f, pivot = center) {
+                        drawCircle(brush = cavity, radius = cavityRadius, center = center)
+                    }
+                    drawRoundRect(
+                        brush = topCrescent,
+                        topLeft = Offset(dp1, dp08),
+                        size = Size((w - dp2).coerceAtLeast(0f), h * 0.26f),
+                        cornerRadius = cornerObj
+                    )
+                    drawRoundRect(
+                        brush = bottomBounce,
+                        topLeft = Offset(dp1, h * 0.74f),
+                        size = Size((w - dp2).coerceAtLeast(0f), h * 0.25f),
+                        cornerRadius = cornerObj
+                    )
+                    drawRoundRect(
+                        brush = contour,
+                        topLeft = Offset(dp18, dp18),
+                        size = Size((w - dp36).coerceAtLeast(0f), (h - dp36).coerceAtLeast(0f)),
+                        cornerRadius = innerCorner,
+                        style = contourStroke
+                    )
+                }
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+    ) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             ProvideTextStyle(
                 value = MaterialTheme.typography.titleMedium.copy(

@@ -71,6 +71,7 @@ import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassCalendarNavBar
 import com.example.ui.components.LiquidGlassFilterChip
+import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.components.PrivacyRevealText
 import com.example.ui.components.SwipeableTransactionContainer
 import com.example.ui.components.TransactionItemCard
@@ -78,6 +79,7 @@ import com.example.ui.components.formatRollingAmount
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.OverviewTypeFilter
 import com.example.ui.viewmodel.PaisaUiState
+import com.example.util.FormatCache
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -156,6 +158,8 @@ fun OverviewScreen(
             uiState.selectedTypeFilter != OverviewTypeFilter.ALL ||
             uiState.selectedAccountFilterId != null
 
+    val topBarInset = LocalTopBarInsetPadding.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -163,7 +167,7 @@ fun OverviewScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 8.dp,
+            top = topBarInset + 8.dp,
             bottom = 148.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -770,7 +774,7 @@ fun OverviewScreen(
             }
         } else {
             groupedTransactions.forEach { group ->
-                stickyHeader(
+                item(
                     key = "date_header_${group.dayKey}",
                     contentType = "date_sticky_header"
                 ) {
@@ -780,7 +784,6 @@ fun OverviewScreen(
                         entryCount = group.transactions.size,
                         dailyNet = group.dailyNet,
                         currencySymbol = uiState.currencySymbol,
-                        currencyFormatter = currencyFormatter,
                         hideBalances = uiState.hideBalances
                     )
                 }
@@ -908,7 +911,6 @@ private fun OverviewDateStickyHeader(
     entryCount: Int,
     dailyNet: Double,
     currencySymbol: String,
-    currencyFormatter: NumberFormat,
     hideBalances: Boolean
 ) {
     val headerBg = Color(0xFF0B0F17).copy(alpha = 0.96f)
@@ -959,9 +961,9 @@ private fun OverviewDateStickyHeader(
                 if (!hideBalances && abs(dailyNet) >= 0.01) {
                     val isPositive = dailyNet > 0.0
                     val netLabel = if (isPositive) {
-                        "+$currencySymbol${currencyFormatter.format(dailyNet)}"
+                        "+$currencySymbol${FormatCache.formatCurrency(dailyNet)}"
                     } else {
-                        "-$currencySymbol${currencyFormatter.format(abs(dailyNet))}"
+                        "-$currencySymbol${FormatCache.formatCurrency(abs(dailyNet))}"
                     }
                     Surface(
                         shape = RoundedCornerShape(6.dp),
