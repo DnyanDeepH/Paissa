@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.TransactionEntity
@@ -81,11 +83,23 @@ import com.example.ui.viewmodel.OverviewTypeFilter
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.util.FormatCache
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+
+private val OverviewItemFadeInSpec = tween<Float>(durationMillis = 220)
+private val OverviewItemFadeOutSpec = tween<Float>(durationMillis = 180)
+private val OverviewItemPlacementSpec = spring<IntOffset>(dampingRatio = 0.78f, stiffness = 380f)
+private val StickyHeaderBg = Color(0xFF0B0F17).copy(alpha = 0.96f)
+private val StickyHeaderSkyAccent = Color(0xFF38BDF8)
+private val StickyHeaderIncomeHighlight = Color(0xFF69F0AE)
+private val StickyHeaderExpenseHighlight = Color(0xFFFF8A80)
+private val StickyHeaderPositiveBg = Color(0xFF00C853).copy(alpha = 0.14f)
+private val StickyHeaderNegativeBg = Color(0xFFFF3D57).copy(alpha = 0.14f)
+private val StickyHeaderCountColor = Color(0xFF64748B)
+private val StickyHeaderDateTextColor = Color(0xFFCBD5E1)
+private val StickyHeaderDividerColor = Color.White.copy(alpha = 0.06f)
+private val StickyHeaderBadgeShape = RoundedCornerShape(6.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -805,9 +819,9 @@ fun OverviewScreen(
                         onEditClick = { onTransactionClick(tx) },
                         onDuplicateClick = { onDuplicateTransaction(tx) },
                         modifier = Modifier.animateItem(
-                            fadeInSpec = tween(durationMillis = 220),
-                            fadeOutSpec = tween(durationMillis = 180),
-                            placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                            fadeInSpec = OverviewItemFadeInSpec,
+                            fadeOutSpec = OverviewItemFadeOutSpec,
+                            placementSpec = OverviewItemPlacementSpec
                         )
                     ) {
                         TransactionItemCard(
@@ -830,6 +844,7 @@ fun OverviewScreen(
     }
 }
 
+@Immutable
 private data class TransactionDateGroup(
     val dayKey: String,
     val label: String,
@@ -849,37 +864,33 @@ private fun groupTransactionsByDate(transactions: List<TransactionEntity>): List
     val yesterdayYear = yesterdayCal.get(Calendar.YEAR)
     val yesterdayDayOfYear = yesterdayCal.get(Calendar.DAY_OF_YEAR)
 
-    val sameYearFormat = SimpleDateFormat("d MMM", Locale.getDefault())
-    val otherYearFormat = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
-    val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-
     val cal = Calendar.getInstance()
-    val orderedMap = LinkedHashMap<String, MutableList<TransactionEntity>>()
-    val labels = HashMap<String, Pair<String, Boolean>>()
+    val orderedMap = LinkedHashMap<Int, MutableList<TransactionEntity>>()
+    val labels = HashMap<Int, Pair<String, Boolean>>()
 
     for (tx in transactions) {
         cal.timeInMillis = tx.timestamp
-        val key = keyFormat.format(Date(tx.timestamp))
-        val list = orderedMap.getOrPut(key) { mutableListOf() }
+        val txYear = cal.get(Calendar.YEAR)
+        val txDayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+        val intKey = txYear * 1000 + txDayOfYear
+        val list = orderedMap.getOrPut(intKey) { mutableListOf() }
         list.add(tx)
 
-        if (!labels.containsKey(key)) {
-            val txYear = cal.get(Calendar.YEAR)
-            val txDayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+        if (!labels.containsKey(intKey)) {
             val isToday = txYear == todayYear && txDayOfYear == todayDayOfYear
             val isYesterday = txYear == yesterdayYear && txDayOfYear == yesterdayDayOfYear
             val label = when {
                 isToday -> "Today"
                 isYesterday -> "Yesterday"
-                txYear == todayYear -> sameYearFormat.format(Date(tx.timestamp))
-                else -> otherYearFormat.format(Date(tx.timestamp))
+                txYear == todayYear -> FormatCache.formatDayMonth(tx.timestamp)
+                else -> FormatCache.formatDayMonthYear(tx.timestamp)
             }
-            labels[key] = label to isToday
+            labels[intKey] = label to isToday
         }
     }
 
-    return orderedMap.map { (key, txList) ->
-        val (label, isToday) = labels[key] ?: (key to false)
+    return orderedMap.map { (intKey, txList) ->
+        val (label, isToday) = labels[intKey] ?: (intKey.toString() to false)
         var dailyNet = 0.0
         for (tx in txList) {
             when (tx.type) {
@@ -895,7 +906,7 @@ private fun groupTransactionsByDate(transactions: List<TransactionEntity>): List
             }
         }
         TransactionDateGroup(
-            dayKey = key,
+            dayKey = intKey.toString(),
             label = label,
             isToday = isToday,
             dailyNet = dailyNet,
@@ -913,16 +924,10 @@ private fun OverviewDateStickyHeader(
     currencySymbol: String,
     hideBalances: Boolean
 ) {
-    val headerBg = Color(0xFF0B0F17).copy(alpha = 0.96f)
-    val skyAccent = Color(0xFF38BDF8)
-    val mutedText = Color(0xFF94A3B8)
-    val incomeHighlight = Color(0xFF69F0AE)
-    val expenseHighlight = Color(0xFFFF8A80)
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(headerBg)
+            .background(StickyHeaderBg)
             .padding(top = 6.dp, bottom = 6.dp)
             .testTag("date_sticky_header_${label.replace(" ", "_").lowercase()}")
     ) {
@@ -937,7 +942,7 @@ private fun OverviewDateStickyHeader(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(skyAccent)
+                            .background(StickyHeaderSkyAccent)
                     )
                     Spacer(modifier = Modifier.width(7.dp))
                 }
@@ -945,7 +950,7 @@ private fun OverviewDateStickyHeader(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (isToday) Color.White else Color(0xFFCBD5E1)
+                    color = if (isToday) Color.White else StickyHeaderDateTextColor
                 )
             }
 
@@ -956,25 +961,28 @@ private fun OverviewDateStickyHeader(
                 Text(
                     text = "$entryCount ${if (entryCount == 1) "entry" else "entries"}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF64748B)
+                    color = StickyHeaderCountColor
                 )
                 if (!hideBalances && abs(dailyNet) >= 0.01) {
                     val isPositive = dailyNet > 0.0
-                    val netLabel = if (isPositive) {
-                        "+$currencySymbol${FormatCache.formatCurrency(dailyNet)}"
-                    } else {
-                        "-$currencySymbol${FormatCache.formatCurrency(abs(dailyNet))}"
+                    val netLabel = remember(dailyNet, currencySymbol) {
+                        if (isPositive) {
+                            "+$currencySymbol${FormatCache.formatCurrency(dailyNet)}"
+                        } else {
+                            "-$currencySymbol${FormatCache.formatCurrency(abs(dailyNet))}"
+                        }
                     }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (isPositive) Color(0xFF00C853).copy(alpha = 0.14f) else Color(0xFFFF3D57).copy(alpha = 0.14f)
+                    Box(
+                        modifier = Modifier
+                            .clip(StickyHeaderBadgeShape)
+                            .background(if (isPositive) StickyHeaderPositiveBg else StickyHeaderNegativeBg)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = netLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isPositive) incomeHighlight else expenseHighlight,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = if (isPositive) StickyHeaderIncomeHighlight else StickyHeaderExpenseHighlight
                         )
                     }
                 }
@@ -985,7 +993,7 @@ private fun OverviewDateStickyHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(Color.White.copy(alpha = 0.06f))
+                .background(StickyHeaderDividerColor)
         )
     }
 }

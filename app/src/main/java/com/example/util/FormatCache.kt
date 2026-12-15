@@ -39,6 +39,14 @@ object FormatCache {
         SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
     }
 
+    private val dayMonthFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("d MMM", Locale.getDefault())
+    }
+
+    private val dayMonthYearFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("d MMM yyyy", Locale.getDefault())
+    }
+
     fun formatCurrency(amount: Double): String =
         currencyFormatter.get()!!.format(amount)
 
@@ -53,4 +61,10 @@ object FormatCache {
 
     fun formatDeletedTime(timestamp: Long): String =
         deletedTimeFormatter.get()!!.format(Date(timestamp))
+
+    fun formatDayMonth(timestamp: Long): String =
+        dayMonthFormatter.get()!!.format(Date(timestamp))
+
+    fun formatDayMonthYear(timestamp: Long): String =
+        dayMonthYearFormatter.get()!!.format(Date(timestamp))
 }

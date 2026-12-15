@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.ui.theme.CatBills
@@ -30,7 +31,9 @@ import com.example.ui.theme.CatOther
 import com.example.ui.theme.CatSalary
 import com.example.ui.theme.CatShopping
 import com.example.ui.theme.CatTransport
+import java.util.Locale
 
+@Immutable
 data class CategoryItem(
     val name: String,
     val icon: ImageVector,
@@ -60,13 +63,22 @@ object DefaultCategories {
         CategoryItem("Other Income", Icons.Default.MonetizationOn, CatOther, TransactionType.INCOME),
     )
 
+    private val lentDefault = CategoryItem("Gave to Person", Icons.Default.Person, CatInvest, TransactionType.LENT)
+    private val expenseLookup: Map<String, CategoryItem> =
+        expenseCategories.associateBy { it.name.lowercase(Locale.ROOT) }
+    private val incomeLookup: Map<String, CategoryItem> =
+        incomeCategories.associateBy { it.name.lowercase(Locale.ROOT) }
+    private val allLookup: Map<String, CategoryItem> = buildMap {
+        putAll(expenseLookup)
+        putAll(incomeLookup)
+    }
+
     fun getCategory(name: String, type: TransactionType = TransactionType.EXPENSE): CategoryItem {
-        if (type == TransactionType.LENT) {
-            return CategoryItem("Gave to Person", Icons.Default.Person, CatInvest, TransactionType.LENT)
-        }
-        val list = if (type == TransactionType.INCOME) incomeCategories else expenseCategories
-        return list.firstOrNull { it.name.equals(name, ignoreCase = true) }
-            ?: (expenseCategories + incomeCategories).firstOrNull { it.name.equals(name, ignoreCase = true) }
+        if (type == TransactionType.LENT) return lentDefault
+        val key = name.lowercase(Locale.ROOT)
+        val primary = if (type == TransactionType.INCOME) incomeLookup else expenseLookup
+        return primary[key]
+            ?: allLookup[key]
             ?: CategoryItem(name, Icons.Default.MoreHoriz, CatOther, type)
     }
 }

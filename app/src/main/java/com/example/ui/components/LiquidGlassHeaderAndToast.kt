@@ -75,6 +75,8 @@ import androidx.compose.ui.graphics.drawscope.scale as drawScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -131,29 +133,10 @@ private val TopBarEmblemRimBrush = Brush.linearGradient(
  */
 val LocalTopBarInsetPadding = compositionLocalOf { 0.dp }
 
-private val TopBarTrackShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
-
-private val TopBarTrackBaseBrush = Brush.verticalGradient(
-    colors = listOf(
-        Color(0xFF0E131C).copy(alpha = 0.56f),
-        Color(0xFF070A0F).copy(alpha = 0.64f),
-        Color(0xFF05070B).copy(alpha = 0.68f)
-    )
-)
-
-private val TopBarTrackRimBrush = Brush.verticalGradient(
-    colors = listOf(
-        Color.White.copy(alpha = 0.14f),
-        Color.White.copy(alpha = 0.08f),
-        Color.White.copy(alpha = 0.24f)
-    )
-)
-
 /**
  * Floating Split Liquid Glass Islands Top Bar:
- * - Outer Top Bar backdrop uses the exact same translucent Liquid Glass effect as PaisaBottomNav
- *   (frosted obsidian gradient, internal light diffusion, top sheen, luminous rim, and soft vignette)
- *   so scrolling content softly shines through behind it.
+ * - Seamless borderless frosted obsidian Liquid Glass backdrop with internal light diffusion
+ *   and top sheen that feathers smoothly to transparent right below the capsules (no hard edge).
  * - Left Brand Capsule and Right Privacy+PDF Capsule remain unchanged.
  */
 @Composable
@@ -166,70 +149,64 @@ fun CollapsingFrostedTopBar(
     onExportPdfClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val collapseProgress by animateFloatAsState(
+    val collapseProgressState = animateFloatAsState(
         targetValue = if (isCollapsed) 1f else 0f,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "top_bar_collapse_progress"
     )
+    val collapseProgressProvider = remember(collapseProgressState) { { collapseProgressState.value } }
     val titleShiftPx = with(LocalDensity.current) { 5.dp.toPx() }
     val haptic = LocalHapticFeedback.current
-    val backgroundColor = MaterialTheme.colorScheme.background
+    val heroAnchor = LocalLaunchHeroAnchor.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .drawWithCache {
-                // Soft top vignette mirroring PaisaBottomNav's bottom vignette
-                val vignetteBrush = Brush.verticalGradient(
-                    colors = listOf(
-                        backgroundColor.copy(alpha = 0.56f),
-                        backgroundColor.copy(alpha = 0.26f),
-                        Color.Transparent
+                // Seamless borderless Frosted Obsidian Liquid Glass backdrop that smoothly
+                // feathers into transparent right below the capsules with zero hard cutoff line.
+                val glassBaseBrush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFF0E131C).copy(alpha = 0.84f),
+                        0.42f to Color(0xFF0A0E16).copy(alpha = 0.72f),
+                        0.72f to Color(0xFF070B12).copy(alpha = 0.42f),
+                        0.88f to Color(0xFF070B12).copy(alpha = 0.14f),
+                        1.00f to Color.Transparent
                     ),
                     startY = 0f,
                     endY = size.height
                 )
+                val diffusionBrush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color.White.copy(alpha = 0.11f),
+                        0.28f to Color(0xFF94A3B8).copy(alpha = 0.045f),
+                        0.62f to Color(0xFF94A3B8).copy(alpha = 0.015f),
+                        0.85f to Color.Transparent,
+                        1.00f to Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height
+                )
+                val topSheenBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.06f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.38f
+                )
                 onDrawBehind {
-                    drawRect(brush = vignetteBrush)
+                    drawRect(brush = glassBaseBrush)
+                    drawRect(brush = diffusionBrush)
+                    drawRect(brush = topSheenBrush)
                 }
             }
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
             .testTag("collapsing_top_bar"),
         contentAlignment = Alignment.Center
     ) {
-        // Translucent Frosted Obsidian Liquid Glass Backdrop (same recipe as Bottom Nav track)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(TopBarTrackShape)
-                .background(TopBarTrackBaseBrush, TopBarTrackShape)
-                .border(BorderStroke(1.dp, TopBarTrackRimBrush), TopBarTrackShape)
-                .drawWithCache {
-                    val diffusionBrush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.12f),
-                            Color(0xFF94A3B8).copy(alpha = 0.03f),
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.05f)
-                        )
-                    )
-                    val topSheenBrush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.07f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.42f
-                    )
-                    onDrawBehind {
-                        drawRect(brush = diffusionBrush)
-                        drawRect(brush = topSheenBrush)
-                    }
-                }
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
+        Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 560.dp)
@@ -239,7 +216,7 @@ fun CollapsingFrostedTopBar(
             ) {
             // Left Floating Island: Liquid Glass Brand & Context Capsule
             FloatingGlassIsland(
-                scrollLuminance = collapseProgress,
+                scrollLuminanceProvider = collapseProgressProvider,
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .height(48.dp)
@@ -254,10 +231,26 @@ fun CollapsingFrostedTopBar(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
+                            .then(
+                                if (heroAnchor != null) {
+                                    Modifier.onGloballyPositioned { coords ->
+                                        val pos = coords.positionInRoot()
+                                        val sz = coords.size
+                                        heroAnchor.targetCenterInRoot = Offset(
+                                            x = pos.x + sz.width * 0.5f,
+                                            y = pos.y + sz.height * 0.5f
+                                        )
+                                        heroAnchor.targetSizePx = sz.width.toFloat()
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .graphicsLayer {
-                                val s = 1f - 0.06f * collapseProgress
+                                val s = 1f - 0.06f * collapseProgressState.value
                                 scaleX = s
                                 scaleY = s
+                                alpha = if (heroAnchor?.overlayCoversEmblem == true) 0f else 1f
                             }
                             .clip(CircleShape)
                             .background(Color(0xFF111A2B))
@@ -316,7 +309,7 @@ fun CollapsingFrostedTopBar(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.graphicsLayer {
-                                    translationY = titleShiftPx * collapseProgress
+                                    translationY = titleShiftPx * collapseProgressState.value
                                     transformOrigin = TransformOrigin(0f, 0.5f)
                                 }
                             )
@@ -331,7 +324,7 @@ fun CollapsingFrostedTopBar(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.graphicsLayer {
-                                    alpha = (1f - collapseProgress * 1.45f).coerceIn(0f, 1f)
+                                    alpha = (1f - collapseProgressState.value * 1.45f).coerceIn(0f, 1f)
                                 }
                             )
                         }
@@ -343,7 +336,7 @@ fun CollapsingFrostedTopBar(
 
             // Right Floating Island: Unified Quick-Action Liquid Glass Capsule (Privacy + PDF)
             FloatingGlassIsland(
-                scrollLuminance = collapseProgress,
+                scrollLuminanceProvider = collapseProgressProvider,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("top_bar_action_island")
@@ -463,7 +456,6 @@ fun CollapsingFrostedTopBar(
                     }
                 }
             }
-            }
         }
     }
 }
@@ -475,7 +467,7 @@ fun CollapsingFrostedTopBar(
  */
 @Composable
 private fun FloatingGlassIsland(
-    scrollLuminance: Float,
+    scrollLuminanceProvider: () -> Float,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -569,7 +561,7 @@ private fun FloatingGlassIsland(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .graphicsLayer { alpha = scrollLuminance }
+                .graphicsLayer { alpha = scrollLuminanceProvider() }
                 .border(BorderStroke(1.1.dp, TopIslandRimActiveBrush), CircleShape)
         )
 

@@ -147,9 +147,19 @@ fun AddTransactionSheet(
         MathExpressionEvaluator.evaluate(rawAmountText)
     }
 
-    val availableCategories = remember(selectedType, expenseCategories, incomeCategories) {
-        if (selectedType == TransactionType.INCOME) incomeCategories
+    val availableCategories = remember(selectedType, expenseCategories, incomeCategories, editingTransaction) {
+        val base = if (selectedType == TransactionType.INCOME) incomeCategories
         else expenseCategories
+        val editCat = editingTransaction?.category?.trim()
+        val editType = editingTransaction?.let { TransactionType.fromString(it.type) }
+        if (!editCat.isNullOrBlank() &&
+            editType == selectedType &&
+            base.none { it.name.equals(editCat, ignoreCase = true) }
+        ) {
+            base + DefaultCategories.getCategory(editCat, selectedType)
+        } else {
+            base
+        }
     }
 
     var selectedCategory by remember {

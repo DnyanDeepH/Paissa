@@ -4,6 +4,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -65,9 +67,19 @@ import com.example.ui.components.formatRollingAmount
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.AccountWithBalance
 import com.example.ui.viewmodel.PaisaUiState
+import com.example.util.FormatCache
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+
+private val AccountItemFadeInSpec = tween<Float>(durationMillis = 220)
+private val AccountItemFadeOutSpec = tween<Float>(durationMillis = 180)
+private val AccountItemPlacementSpec = spring<IntOffset>(dampingRatio = 0.78f, stiffness = 380f)
+private val AccountCardShape = RoundedCornerShape(18.dp)
+private val AccountAccentBarShape = RoundedCornerShape(2.dp)
+private val AccountIconShape = RoundedCornerShape(12.dp)
+private val AccountBadgeShape = RoundedCornerShape(6.dp)
+private val AccountCardBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
 
 @Composable
 fun AccountsScreen(
@@ -307,144 +319,147 @@ fun AccountsScreen(
                 AccountType.INVESTMENT -> Icons.Default.ShowChart
             }
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, subtleBorder),
+            val formattedBalance = remember(uiState.hideBalances, accWithBal.calculatedBalance, uiState.currencySymbol) {
+                if (uiState.hideBalances) {
+                    "${uiState.currencySymbol} ••••"
+                } else {
+                    "${uiState.currencySymbol}${FormatCache.formatCurrency(accWithBal.calculatedBalance)}"
+                }
+            }
+            val formattedInitial = remember(uiState.hideBalances, acc.initialBalance, uiState.currencySymbol) {
+                if (uiState.hideBalances) {
+                    "Initial ${uiState.currencySymbol} ••••"
+                } else {
+                    "Initial ${uiState.currencySymbol}${FormatCache.formatCurrency(acc.initialBalance)}"
+                }
+            }
+
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateItem(
-                        fadeInSpec = tween(durationMillis = 220),
-                        fadeOutSpec = tween(durationMillis = 180),
-                        placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                        fadeInSpec = AccountItemFadeInSpec,
+                        fadeOutSpec = AccountItemFadeOutSpec,
+                        placementSpec = AccountItemPlacementSpec
                     )
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(AccountCardShape)
+                    .background(cardBg, AccountCardShape)
+                    .border(AccountCardBorder, AccountCardShape)
                     .clickable { onEditAccount(acc) }
-                    .testTag("account_item_${acc.id}")
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .testTag("account_item_${acc.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                    Box(
+                        modifier = Modifier
+                            .width(3.5.dp)
+                            .height(36.dp)
+                            .clip(AccountAccentBarShape)
+                            .background(accColor)
+                    )
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(AccountIconShape)
+                            .background(accColor.copy(alpha = 0.24f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.5.dp)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(accColor)
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = acc.name,
+                            tint = Color.White,
+                            modifier = Modifier.size(21.dp)
                         )
+                    }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
 
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(accColor.copy(alpha = 0.24f)),
-                            contentAlignment = Alignment.Center
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = acc.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = acc.name,
-                                tint = Color.White,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = acc.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .clip(AccountBadgeShape)
+                                    .background(innerBg)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = innerBg
+                                Text(
+                                    text = accType.displayName,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = mutedText,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (uiState.defaultAccountId == acc.id) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(AccountBadgeShape)
+                                        .background(actionBlue.copy(alpha = 0.22f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = accType.displayName,
+                                        text = "Default",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = mutedText,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        color = skyAccent,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                }
-                                if (uiState.defaultAccountId == acc.id) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = actionBlue.copy(alpha = 0.22f)
-                                    ) {
-                                        Text(
-                                            text = "Default",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = skyAccent,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = if (uiState.hideBalances) {
-                                    "${uiState.currencySymbol} ••••"
-                                } else {
-                                    "${uiState.currencySymbol}${currencyFormatter.format(accWithBal.calculatedBalance)}"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (accWithBal.calculatedBalance >= 0) Color.White else dangerHighlight
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = formattedBalance,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (accWithBal.calculatedBalance >= 0) Color.White else dangerHighlight
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = formattedInitial,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = mutedText
+                        )
+                    }
+
+                    if (uiState.accounts.size > 1) {
+                        IconButton(
+                            onClick = { accountPendingDelete = accWithBal },
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .size(36.dp)
+                                .testTag("delete_acc_btn_${acc.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Delete Account",
+                                tint = mutedText.copy(alpha = 0.75f),
+                                modifier = Modifier.size(19.dp)
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (uiState.hideBalances) {
-                                    "Initial ${uiState.currencySymbol} ••••"
-                                } else {
-                                    "Initial ${uiState.currencySymbol}${currencyFormatter.format(acc.initialBalance)}"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = mutedText
-                            )
-                        }
-
-                        if (uiState.accounts.size > 1) {
-                            IconButton(
-                                onClick = { accountPendingDelete = accWithBal },
-                                modifier = Modifier
-                                    .padding(start = 6.dp)
-                                    .size(36.dp)
-                                    .testTag("delete_acc_btn_${acc.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Delete Account",
-                                    tint = mutedText.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
                         }
                     }
                 }

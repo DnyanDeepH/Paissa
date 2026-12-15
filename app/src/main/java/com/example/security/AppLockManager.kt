@@ -10,11 +10,13 @@ import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import androidx.compose.runtime.Immutable
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
+@Immutable
 data class AppLockConfig(
     val isLockEnabled: Boolean = false,
     val isBiometricEnabled: Boolean = false,
@@ -32,10 +34,18 @@ enum class PinVerifyResult {
 class AppLockManager(context: Context) {
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs by lazy {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
-    private val _config = MutableStateFlow(readFastConfig())
+    private val _config = MutableStateFlow(AppLockConfig())
     val config: StateFlow<AppLockConfig> = _config.asStateFlow()
+
+    fun loadFastConfig(): AppLockConfig {
+        val fast = readFastConfig()
+        _config.value = fast
+        return fast
+    }
 
     fun isLockEnabledFast(): Boolean {
         val hasPin = !prefs.getString(KEY_PIN_HASH, null).isNullOrEmpty() &&

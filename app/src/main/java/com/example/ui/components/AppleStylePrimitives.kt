@@ -49,9 +49,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale as drawScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -100,31 +102,38 @@ fun rememberAnimatedDouble(
 ): Double {
     var fromValue by remember { mutableDoubleStateOf(targetValue) }
     var currentTarget by remember { mutableDoubleStateOf(targetValue) }
+    var hasEverChanged by remember { mutableStateOf(false) }
     val progress = remember { Animatable(1f) }
 
-    LaunchedEffect(targetValue) {
-        if (kotlin.math.abs(targetValue - currentTarget) > 0.0001) {
-            val currentDisplayed = fromValue + (currentTarget - fromValue) * progress.value.toDouble()
-            val delta = kotlin.math.abs(targetValue - currentDisplayed)
-            val adaptiveDuration = when {
-                delta < 100.0 -> (durationMillis * 0.78f).toInt().coerceAtLeast(320)
-                delta > 50000.0 -> (durationMillis * 1.15f).toInt().coerceAtMost(640)
-                else -> durationMillis
-            }
-            fromValue = currentDisplayed
-            currentTarget = targetValue
-            progress.snapTo(0f)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = adaptiveDuration,
-                    easing = RollingNumberEasing
+    if (!hasEverChanged && kotlin.math.abs(targetValue - currentTarget) > 0.0001) {
+        hasEverChanged = true
+    }
+
+    if (hasEverChanged) {
+        LaunchedEffect(targetValue) {
+            if (kotlin.math.abs(targetValue - currentTarget) > 0.0001) {
+                val currentDisplayed = fromValue + (currentTarget - fromValue) * progress.value.toDouble()
+                val delta = kotlin.math.abs(targetValue - currentDisplayed)
+                val adaptiveDuration = when {
+                    delta < 100.0 -> (durationMillis * 0.78f).toInt().coerceAtLeast(320)
+                    delta > 50000.0 -> (durationMillis * 1.15f).toInt().coerceAtMost(640)
+                    else -> durationMillis
+                }
+                fromValue = currentDisplayed
+                currentTarget = targetValue
+                progress.snapTo(0f)
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = adaptiveDuration,
+                        easing = RollingNumberEasing
+                    )
                 )
-            )
-        } else {
-            fromValue = targetValue
-            currentTarget = targetValue
-            progress.snapTo(1f)
+            } else {
+                fromValue = targetValue
+                currentTarget = targetValue
+                progress.snapTo(1f)
+            }
         }
     }
 
@@ -169,27 +178,30 @@ fun PrivacyRevealText(
 ) {
     val revealScale = remember { Animatable(1f) }
     val revealAlpha = remember { Animatable(1f) }
-    var initialized by remember { mutableStateOf(false) }
+    var previousHidden by remember { mutableStateOf(isHidden) }
+    var hasEverToggled by remember { mutableStateOf(false) }
+    if (previousHidden != isHidden) {
+        previousHidden = isHidden
+        hasEverToggled = true
+    }
 
-    LaunchedEffect(isHidden) {
-        if (!initialized) {
-            initialized = true
-            return@LaunchedEffect
-        }
-        revealScale.snapTo(0.94f)
-        revealAlpha.snapTo(0.35f)
-        kotlinx.coroutines.coroutineScope {
-            launch {
-                revealScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
-                )
-            }
-            launch {
-                revealAlpha.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
-                )
+    if (hasEverToggled) {
+        LaunchedEffect(isHidden) {
+            revealScale.snapTo(0.94f)
+            revealAlpha.snapTo(0.35f)
+            kotlinx.coroutines.coroutineScope {
+                launch {
+                    revealScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                    )
+                }
+                launch {
+                    revealAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                    )
+                }
             }
         }
     }
@@ -413,19 +425,26 @@ fun SwipeToDeleteContainer(
     content: @Composable () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val latestOnRequestDelete by rememberUpdatedState(onRequestDelete)
     var didTickThreshold by remember { mutableStateOf(false) }
 
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onRequestDelete()
-            }
-            // Spring back cleanly so confirmation dialog controls actual removal
-            false
-        },
-        positionalThreshold = { totalDistance -> totalDistance * 0.34f }
-    )
+    // Non-saveable state avoids SaveableStateRegistry churn on every card entering/leaving LazyColumn
+    val dismissState = remember(density) {
+        SwipeToDismissBoxState(
+            initialValue = SwipeToDismissBoxValue.Settled,
+            density = density,
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    latestOnRequestDelete()
+                }
+                // Spring back cleanly so confirmation dialog controls actual removal
+                false
+            },
+            positionalThreshold = { totalDistance -> totalDistance * 0.34f }
+        )
+    }
 
     val isSwipingLeft by remember(dismissState) {
         derivedStateOf {
@@ -434,12 +453,15 @@ fun SwipeToDeleteContainer(
         }
     }
 
-    LaunchedEffect(dismissState.targetValue) {
-        if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart && !didTickThreshold) {
-            didTickThreshold = true
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        } else if (dismissState.targetValue == SwipeToDismissBoxValue.Settled) {
-            didTickThreshold = false
+    val currentTarget = dismissState.targetValue
+    if (currentTarget != SwipeToDismissBoxValue.Settled || didTickThreshold) {
+        LaunchedEffect(currentTarget) {
+            if (currentTarget == SwipeToDismissBoxValue.EndToStart && !didTickThreshold) {
+                didTickThreshold = true
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } else if (currentTarget == SwipeToDismissBoxValue.Settled) {
+                didTickThreshold = false
+            }
         }
     }
 
@@ -518,59 +540,75 @@ fun SwipeableTransactionContainer(
     content: @Composable () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val latestIsOpen by rememberUpdatedState(isQuickActionsOpen)
+    val latestOnToggleQuickActions by rememberUpdatedState(onToggleQuickActions)
+    val latestOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
     var didTickLeft by remember { mutableStateOf(false) }
     var didTickRight by remember { mutableStateOf(false) }
+    var quickActionsEverOpened by remember { mutableStateOf(isQuickActionsOpen) }
+    if (isQuickActionsOpen && !quickActionsEverOpened) {
+        quickActionsEverOpened = true
+    }
 
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            when (value) {
+    // Non-saveable state eliminates SaveableStateRegistry registration overhead during LazyColumn scrolling
+    val dismissState = remember(density) {
+        SwipeToDismissBoxState(
+            initialValue = SwipeToDismissBoxValue.Settled,
+            density = density,
+            confirmValueChange = { value ->
+                when (value) {
+                    SwipeToDismissBoxValue.EndToStart -> {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        latestOnToggleQuickActions(false)
+                        latestOnSwipeDelete()
+                    }
+                    SwipeToDismissBoxValue.StartToEnd -> {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnToggleQuickActions(!latestIsOpen)
+                    }
+                    SwipeToDismissBoxValue.Settled -> Unit
+                }
+                // Spring back cleanly so LazyColumn animateItem handles delete removal & Undo restoration seamlessly
+                false
+            },
+            positionalThreshold = { totalDistance -> totalDistance * 0.28f }
+        )
+    }
+
+    val activeSwipeDirection by remember(dismissState) {
+        derivedStateOf {
+            when {
+                dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+                    dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart -> SwipeToDismissBoxValue.EndToStart
+                dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
+                    dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd -> SwipeToDismissBoxValue.StartToEnd
+                else -> SwipeToDismissBoxValue.Settled
+            }
+        }
+    }
+
+    // Avoid launching idle LaunchedEffect coroutines on every settled card entering the viewport
+    val currentTarget = dismissState.targetValue
+    if (currentTarget != SwipeToDismissBoxValue.Settled || didTickLeft || didTickRight) {
+        LaunchedEffect(currentTarget) {
+            when (currentTarget) {
                 SwipeToDismissBoxValue.EndToStart -> {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggleQuickActions(false)
-                    onSwipeDelete()
+                    if (!didTickLeft) {
+                        didTickLeft = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                 }
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleQuickActions(!isQuickActionsOpen)
+                    if (!didTickRight) {
+                        didTickRight = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                 }
-                SwipeToDismissBoxValue.Settled -> Unit
-            }
-            // Spring back cleanly so LazyColumn animateItem handles delete removal & Undo restoration seamlessly
-            false
-        },
-        positionalThreshold = { totalDistance -> totalDistance * 0.28f }
-    )
-
-    val isSwipingLeft by remember(dismissState) {
-        derivedStateOf {
-            dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
-                dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
-        }
-    }
-    val isSwipingRight by remember(dismissState) {
-        derivedStateOf {
-            dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
-                dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-        }
-    }
-
-    LaunchedEffect(dismissState.targetValue) {
-        when (dismissState.targetValue) {
-            SwipeToDismissBoxValue.EndToStart -> {
-                if (!didTickLeft) {
-                    didTickLeft = true
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                SwipeToDismissBoxValue.Settled -> {
+                    didTickLeft = false
+                    didTickRight = false
                 }
-            }
-            SwipeToDismissBoxValue.StartToEnd -> {
-                if (!didTickRight) {
-                    didTickRight = true
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-            }
-            SwipeToDismissBoxValue.Settled -> {
-                didTickLeft = false
-                didTickRight = false
             }
         }
     }
@@ -582,9 +620,9 @@ fun SwipeableTransactionContainer(
             enableDismissFromEndToStart = true,
             modifier = Modifier.fillMaxWidth(),
             backgroundContent = {
-                if (!isSwipingLeft && !isSwipingRight) return@SwipeToDismissBox
+                if (activeSwipeDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
 
-                if (isSwipingLeft) {
+                if (activeSwipeDirection == SwipeToDismissBoxValue.EndToStart) {
                     val leftBg by animateColorAsState(
                         targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
                             Color(0xFFFF3D57)
@@ -680,6 +718,8 @@ fun SwipeableTransactionContainer(
         )
 
         // Smooth Inline Liquid Glass Edit & Duplicate Quick-Action Strip revealed by Swipe Right
+        // Lazily mounted only when opened so idle scrolling cards skip AnimatedVisibility Transition overhead
+        if (quickActionsEverOpened) {
         AnimatedVisibility(
             visible = isQuickActionsOpen,
             enter = expandVertically(
@@ -764,6 +804,7 @@ fun SwipeableTransactionContainer(
                     )
                 }
             }
+        }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.data.local.entity.AccountEntity
@@ -24,11 +25,13 @@ enum class OverviewTypeFilter(val label: String) {
     PEOPLE("People")
 }
 
+@Immutable
 data class AccountWithBalance(
     val account: AccountEntity,
     val calculatedBalance: Double
 )
 
+@Immutable
 data class CategorySpending(
     val categoryName: String,
     val totalAmount: Double,
@@ -38,6 +41,7 @@ data class CategorySpending(
     val transactionCount: Int
 )
 
+@Immutable
 data class DailySpending(
     val dayLabel: String,
     val dateEpoch: Long,
@@ -45,6 +49,7 @@ data class DailySpending(
     val isToday: Boolean
 )
 
+@Immutable
 data class PersonWithDebts(
     val personName: String,
     val totalLent: Double,
@@ -61,6 +66,7 @@ enum class UndoActionType {
     SETTLED
 }
 
+@Immutable
 data class UndoBannerState(
     val id: Long = System.nanoTime(),
     val message: String,
@@ -71,6 +77,7 @@ data class UndoBannerState(
     val settledTransactionId: Long? = null
 )
 
+@Immutable
 data class PaisaUiState(
     val accounts: List<AccountWithBalance> = emptyList(),
     val allTransactions: List<TransactionEntity> = emptyList(),

@@ -46,10 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,8 +64,8 @@ import com.example.R
 import com.example.security.AppLockConfig
 import com.example.security.AppLockManager
 import com.example.security.PinVerifyResult
-import com.example.util.rememberSampledDrawableBitmap
 import com.example.ui.components.FrostedGlassButton
+import com.example.ui.components.LocalLaunchHeroAnchor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -74,6 +77,8 @@ fun AppLockScreen(
     onUnlockSuccess: () -> Unit,
     onRequestBiometricPrompt: () -> Unit,
     biometricErrorMessage: String? = null,
+    allowAutoBiometricPrompt: Boolean = true,
+    onEmblemPositioned: (centerInRoot: Offset, sizePx: Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var enteredPin by remember { mutableStateOf("") }
@@ -82,11 +87,12 @@ fun AppLockScreen(
 
     val shakeOffset = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
+    val heroAnchor = LocalLaunchHeroAnchor.current
 
-    // Auto-trigger biometric / device lock prompt once when screen appears
-    LaunchedEffect(config.isBiometricEnabled) {
-        if (config.isBiometricEnabled) {
-            delay(180L)
+    // Auto-trigger biometric / device lock prompt once the launch hero has landed cleanly
+    LaunchedEffect(config.isBiometricEnabled, allowAutoBiometricPrompt) {
+        if (config.isBiometricEnabled && allowAutoBiometricPrompt) {
+            delay(60L)
             onRequestBiometricPrompt()
         }
     }
@@ -182,42 +188,35 @@ fun AppLockScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(66.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF111A2B))
-                        .border(
-                            width = 1.2.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    skyAccent.copy(alpha = 0.65f),
-                                    Color.White.copy(alpha = 0.14f)
+                        .size(76.dp)
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            val sz = coords.size
+                            if (sz.width > 0 && sz.height > 0) {
+                                val center = Offset(
+                                    x = pos.x + sz.width * 0.5f,
+                                    y = pos.y + sz.height * 0.5f
                                 )
-                            ),
-                            shape = RoundedCornerShape(18.dp)
-                        ),
+                                val sizePx = sz.width.toFloat()
+                                onEmblemPositioned(center, sizePx)
+                                if (heroAnchor != null) {
+                                    heroAnchor.targetCenterInRoot = center
+                                    heroAnchor.targetSizePx = sizePx
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            alpha = if (heroAnchor?.overlayCoversEmblem == true) 0f else 1f
+                        }
+                        .clip(CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    val lockBrandBitmap = rememberSampledDrawableBitmap(
-                        resId = R.drawable.paisa_app_icon_1795088252077,
-                        targetSizeDp = 88.dp
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_paisa_hero_emblem),
+                        contentDescription = "Paisa",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    if (lockBrandBitmap != null) {
-                        Image(
-                            bitmap = lockBrandBitmap,
-                            contentDescription = "Paisa",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .scale(1.38f)
-                        )
-                    } else {
-                        Text(
-                            text = "₹",
-                            color = skyAccent,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 26.sp
-                        )
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))

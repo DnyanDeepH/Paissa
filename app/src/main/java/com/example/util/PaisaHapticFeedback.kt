@@ -22,8 +22,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
  */
 class PaisaHapticFeedback(
     context: Context,
-    private val view: View
+    private val view: View,
+    initiallyEnabled: Boolean = true
 ) : HapticFeedback {
+
+    @Volatile
+    var isEnabled: Boolean = initiallyEnabled
 
     private val appContext = context.applicationContext
 
@@ -38,6 +42,7 @@ class PaisaHapticFeedback(
     }
 
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+        if (!isEnabled) return
         val isHeavy = hapticFeedbackType == HapticFeedbackType.LongPress
         val vib = vibrator
         if (vib != null && vib.hasVibrator()) {

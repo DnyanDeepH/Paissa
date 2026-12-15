@@ -163,6 +163,7 @@ fun PaisaBottomNav(
 
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
+    val currentHaptic by rememberUpdatedState(haptic)
 
     LaunchedEffect(selectedIndex) {
         if (isDragging) return@LaunchedEffect
@@ -276,7 +277,7 @@ fun PaisaBottomNav(
                                 delay(110L)
                                 if (!didDrag && downIndex == currentSelectedIndex) {
                                     isHoldingLens = true
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
 
@@ -350,7 +351,7 @@ fun PaisaBottomNav(
                                         if (newHovered != hovered) {
                                             hovered = newHovered
                                             dragHoveredIndex = newHovered
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
                                     }
                                 }
@@ -382,7 +383,7 @@ fun PaisaBottomNav(
                                     isHoldingLens = false
                                     // Regular tap
                                     if (downIndex != currentSelectedIndex) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         currentOnTabSelected(items[downIndex].tab)
                                     }
                                 }

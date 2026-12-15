@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -113,122 +113,119 @@ fun TransactionItemCard(
         else -> remember(categoryItem.color) { categoryItem.color.copy(alpha = 0.16f) }
     }
 
-    Surface(
+    val titleSmall = MaterialTheme.typography.titleSmall
+    val amountTextStyle = remember(titleSmall) { titleSmall.copy(fontFeatureSettings = "tnum") }
+
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(TxCardShape)
+            .background(TxCardBg, TxCardShape)
+            .border(TxSubtleBorder, TxCardShape)
             .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("tx_card_${transaction.id}"),
-        color = TxCardBg,
-        border = TxSubtleBorder,
-        shape = TxCardShape
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        // Rounded-square Category / Type Icon Badge
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(42.dp)
+                .clip(TxBadgeShape)
+                .background(badgeBg),
+            contentAlignment = Alignment.Center
         ) {
-            // Rounded-square Category / Type Icon Badge
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(TxBadgeShape)
-                    .background(badgeBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = when (type) {
-                        TransactionType.TRANSFER -> Icons.Default.SwapHoriz
-                        TransactionType.LENT -> Icons.Default.Person
-                        else -> categoryItem.icon
-                    },
-                    contentDescription = transaction.category,
-                    tint = iconTint,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
+            Icon(
+                imageVector = when (type) {
+                    TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+                    TransactionType.LENT -> Icons.Default.Person
+                    else -> categoryItem.icon
+                },
+                contentDescription = transaction.category,
+                tint = iconTint,
+                modifier = Modifier.size(21.dp)
+            )
+        }
 
-            Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
-            // Details (Title, Note, Account & Date)
-            Column(modifier = Modifier.weight(1f)) {
+        // Details (Title, Note, Account & Date)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (transaction.note.isNotBlank()) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    text = transaction.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TxNoteColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-
-                if (transaction.note.isNotBlank()) {
-                    Text(
-                        text = transaction.note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TxNoteColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    Text(
-                        text = if (type == TransactionType.TRANSFER && toAccountName != null) {
-                            "$accountName → $toAccountName"
-                        } else accountName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TxSkyAccent,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "•",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TxMutedDotColor
-                    )
-                    Text(
-                        text = timeFormatted,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TxMutedText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Clean Right-Aligned Amount (swipe left to delete)
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(top = 2.dp)
             ) {
                 Text(
-                    text = "$prefix$currencySymbol$formattedAmount",
-                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
-                    color = amountColor
+                    text = if (type == TransactionType.TRANSFER && toAccountName != null) {
+                        "$accountName → $toAccountName"
+                    } else accountName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TxSkyAccent,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
                 )
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TxMutedDotColor
+                )
+                Text(
+                    text = timeFormatted,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TxMutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
-                if (showDeleteButton) {
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .testTag("delete_tx_btn_${transaction.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Delete entry",
-                            tint = TxMutedText.copy(alpha = 0.7f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+        Spacer(modifier = Modifier.width(8.dp))
+
+        // Clean Right-Aligned Amount (swipe left to delete)
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "$prefix$currencySymbol$formattedAmount",
+                style = amountTextStyle,
+                fontWeight = FontWeight.Bold,
+                color = amountColor
+            )
+
+            if (showDeleteButton) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("delete_tx_btn_${transaction.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete entry",
+                        tint = TxMutedText.copy(alpha = 0.7f),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }

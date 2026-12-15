@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,10 +59,17 @@ import com.example.ui.components.PaisaWeeklyBarChart
 import com.example.ui.components.formatRollingAmount
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
+import com.example.util.FormatCache
 import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+
+private val AnalyticsCardShape = RoundedCornerShape(18.dp)
+private val AnalyticsIconShape = RoundedCornerShape(11.dp)
+private val AnalyticsBadgeShape = RoundedCornerShape(6.dp)
+private val AnalyticsProgressShape = RoundedCornerShape(3.dp)
+private val AnalyticsCardBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
 
 @Composable
 fun AnalyticsScreen(
@@ -574,110 +582,109 @@ fun AnalyticsScreen(
                 key = { _, cat -> cat.categoryName },
                 contentType = { _, _ -> "category_ranking_card" }
             ) { index, cat ->
-                Surface(
+                val formattedCatAmount = remember(cat.totalAmount, uiState.currencySymbol) {
+                    "${uiState.currencySymbol}${FormatCache.formatCurrencyWhole(cat.totalAmount)}"
+                }
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("cat_ranking_${cat.categoryName.replace(" ", "_").lowercase()}"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = cardBg,
-                    border = BorderStroke(1.dp, subtleBorder)
+                        .clip(AnalyticsCardShape)
+                        .background(cardBg, AnalyticsCardShape)
+                        .border(AnalyticsCardBorder, AnalyticsCardShape)
+                        .padding(14.dp)
+                        .testTag("cat_ranking_${cat.categoryName.replace(" ", "_").lowercase()}")
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = "#${index + 1}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = mutedText,
-                                    modifier = Modifier.width(24.dp)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .background(cat.color.copy(alpha = 0.18f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = cat.icon,
-                                        contentDescription = cat.categoryName,
-                                        tint = cat.color,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = cat.categoryName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${cat.transactionCount} ${if (cat.transactionCount == 1) "entry" else "entries"}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = mutedText
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "${uiState.currencySymbol}${currencyFormatter.format(cat.totalAmount)}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = cat.color.copy(alpha = 0.16f)
-                                ) {
-                                    Text(
-                                        text = "${(cat.percentage * 100).toInt()}%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        color = cat.color,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Sleek rounded share progress bar
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(innerBg)
-                        ) {
+                            Text(
+                                text = "#${index + 1}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = mutedText,
+                                modifier = Modifier.width(24.dp)
+                            )
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(cat.percentage.coerceIn(0.02f, 1f))
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(cat.color)
-                            )
+                                    .size(38.dp)
+                                    .clip(AnalyticsIconShape)
+                                    .background(cat.color.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = cat.icon,
+                                    contentDescription = cat.categoryName,
+                                    tint = cat.color,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cat.categoryName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${cat.transactionCount} ${if (cat.transactionCount == 1) "entry" else "entries"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedText
+                                )
+                            }
                         }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = formattedCatAmount,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(AnalyticsBadgeShape)
+                                    .background(cat.color.copy(alpha = 0.16f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${(cat.percentage * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = cat.color,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Sleek rounded share progress bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(AnalyticsProgressShape)
+                            .background(innerBg)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(cat.percentage.coerceIn(0.02f, 1f))
+                                .fillMaxHeight()
+                                .clip(AnalyticsProgressShape)
+                                .background(cat.color)
+                        )
                     }
                 }
             }

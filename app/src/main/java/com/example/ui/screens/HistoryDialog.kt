@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +68,24 @@ import com.example.ui.components.LiquidGlassFilterChip
 import com.example.util.FormatCache
 import java.text.NumberFormat
 import java.util.Locale
+
+private val HistoryCardShape = RoundedCornerShape(16.dp)
+private val HistoryIconShape = RoundedCornerShape(11.dp)
+private val HistoryCardBg = Color(0xFF1B2432)
+private val HistoryCardBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+private val HistoryDividerColor = Color.White.copy(alpha = 0.06f)
+private val HistoryMutedText = Color(0xFF94A3B8)
+private val HistoryMutedDotColor = Color(0xFF94A3B8).copy(alpha = 0.6f)
+private val HistoryNoteColor = Color(0xFFCBD5E1)
+private val HistoryDeletedDateColor = Color(0xFF64748B)
+private val HistoryIncomeHighlight = Color(0xFF69F0AE)
+private val HistoryExpenseHighlight = Color(0xFFFF8A80)
+private val HistoryLentAccentBg = Color(0xFFFF6D00).copy(alpha = 0.16f)
+private val HistoryGotAccentBg = Color(0xFF00C853).copy(alpha = 0.16f)
+private val HistoryLentHighlight = Color(0xFFFFAB40)
+private val HistorySkyAccent = Color(0xFF38BDF8)
+private val HistorySkyAccentBg = Color(0xFF38BDF8).copy(alpha = 0.16f)
+private val HistoryActionBlue = Color(0xFF0284C7)
 
 private enum class HistoryTypeFilter(val label: String) {
     ALL("All"),
@@ -467,24 +486,14 @@ private fun DeletedHistoryItemCard(
         FormatCache.formatDeletedTime(item.deletedAt)
     }
 
-    val innerBg = Color(0xFF1B2432)
-    val subtleBorder = Color.White.copy(alpha = 0.08f)
-    val mutedText = Color(0xFF94A3B8)
-    val incomeHighlight = Color(0xFF69F0AE)
-    val expenseHighlight = Color(0xFFFF8A80)
-    val lentAccent = Color(0xFFFF6D00)
-    val lentHighlight = Color(0xFFFFAB40)
-    val skyAccent = Color(0xFF38BDF8)
-    val actionBlue = Color(0xFF0284C7)
-
     val isGotFromPerson = type == TransactionType.LENT &&
         item.category.equals("Got from Person", ignoreCase = true)
 
     val amountColor = when (type) {
-        TransactionType.INCOME -> incomeHighlight
-        TransactionType.EXPENSE -> expenseHighlight
-        TransactionType.TRANSFER -> skyAccent
-        TransactionType.LENT -> if (isGotFromPerson) incomeHighlight else lentHighlight
+        TransactionType.INCOME -> HistoryIncomeHighlight
+        TransactionType.EXPENSE -> HistoryExpenseHighlight
+        TransactionType.TRANSFER -> HistorySkyAccent
+        TransactionType.LENT -> if (isGotFromPerson) HistoryIncomeHighlight else HistoryLentHighlight
     }
 
     val prefix = when (type) {
@@ -501,182 +510,191 @@ private fun DeletedHistoryItemCard(
     }
 
     val iconTint = when {
-        type == TransactionType.LENT && isGotFromPerson -> incomeHighlight
-        type == TransactionType.LENT -> lentHighlight
-        type == TransactionType.TRANSFER -> skyAccent
+        type == TransactionType.LENT && isGotFromPerson -> HistoryIncomeHighlight
+        type == TransactionType.LENT -> HistoryLentHighlight
+        type == TransactionType.TRANSFER -> HistorySkyAccent
         else -> categoryItem.color
     }
     val badgeBg = when {
-        type == TransactionType.LENT && isGotFromPerson -> Color(0xFF00C853).copy(alpha = 0.16f)
-        type == TransactionType.LENT -> lentAccent.copy(alpha = 0.16f)
-        type == TransactionType.TRANSFER -> skyAccent.copy(alpha = 0.16f)
-        else -> categoryItem.color.copy(alpha = 0.16f)
+        type == TransactionType.LENT && isGotFromPerson -> HistoryGotAccentBg
+        type == TransactionType.LENT -> HistoryLentAccentBg
+        type == TransactionType.TRANSFER -> HistorySkyAccentBg
+        else -> remember(categoryItem.color) { categoryItem.color.copy(alpha = 0.16f) }
     }
 
-    val accountDisplay = if (type == TransactionType.TRANSFER && !item.toAccountName.isNullOrBlank()) {
-        "${item.accountName.ifBlank { "Account" }} → ${item.toAccountName}"
-    } else {
-        item.accountName.ifBlank { "Account" }
+    val accountDisplay = remember(type, item.accountName, item.toAccountName) {
+        if (type == TransactionType.TRANSFER && !item.toAccountName.isNullOrBlank()) {
+            "${item.accountName.ifBlank { "Account" }} → ${item.toAccountName}"
+        } else {
+            item.accountName.ifBlank { "Account" }
+        }
     }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = innerBg,
-        border = BorderStroke(1.dp, subtleBorder),
+    val formattedAmount = remember(hideBalances, item.amount, prefix, currencySymbol) {
+        if (hideBalances) {
+            "$prefix$currencySymbol ••••"
+        } else {
+            "$prefix$currencySymbol${FormatCache.formatCurrency(item.amount)}"
+        }
+    }
+
+    val titleSmall = MaterialTheme.typography.titleSmall
+    val amountTextStyle = remember(titleSmall) { titleSmall.copy(fontFeatureSettings = "tnum") }
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .clip(HistoryCardShape)
+            .background(HistoryCardBg, HistoryCardShape)
+            .border(HistoryCardBorder, HistoryCardShape)
+            .padding(horizontal = 13.dp, vertical = 12.dp)
             .testTag("history_item_${item.historyId}")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 12.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(HistoryIconShape)
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(badgeBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = when (type) {
-                            TransactionType.TRANSFER -> Icons.Default.SwapHoriz
-                            TransactionType.LENT -> Icons.Default.Person
-                            else -> categoryItem.icon
-                        },
-                        contentDescription = title,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(11.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (item.note.isNotBlank()) {
-                        Text(
-                            text = item.note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFCBD5E1),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(top = 2.dp)
-                    ) {
-                        Text(
-                            text = accountDisplay,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = skyAccent,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = mutedText.copy(alpha = 0.6f)
-                        )
-                        Text(
-                            text = originalDateStr,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = mutedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Text(
-                    text = if (hideBalances) {
-                        "$prefix$currencySymbol ••••"
-                    } else {
-                        "$prefix$currencySymbol${currencyFormatter.format(item.amount)}"
+                Icon(
+                    imageVector = when (type) {
+                        TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+                        TransactionType.LENT -> Icons.Default.Person
+                        else -> categoryItem.icon
                     },
-                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
-                    color = amountColor,
-                    maxLines = 1
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.width(11.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Deleted $deletedDateStr",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = Color(0xFF64748B),
+                    text = title,
+                    style = titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
-
+                if (item.note.isNotBlank()) {
+                    Text(
+                        text = item.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HistoryNoteColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(top = 2.dp)
                 ) {
-                    IconButton(
-                        onClick = onDeletePermanently,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("history_perm_delete_${item.historyId}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteForever,
-                            contentDescription = "Delete permanently",
-                            tint = expenseHighlight.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Text(
+                        text = accountDisplay,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HistorySkyAccent,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HistoryMutedDotColor
+                    )
+                    Text(
+                        text = originalDateStr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HistoryMutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
-                    FrostedGlassButton(
-                        onClick = onRestore,
-                        accentColor = actionBlue,
-                        contentColor = Color.White,
-                        shape = RoundedCornerShape(11.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .testTag("history_restore_${item.historyId}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Restore,
-                            contentDescription = "Restore entry",
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Restore",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Text(
+                text = formattedAmount,
+                style = amountTextStyle,
+                fontWeight = FontWeight.Bold,
+                color = amountColor,
+                maxLines = 1
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(HistoryDividerColor)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Deleted $deletedDateStr",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = HistoryDeletedDateColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(
+                    onClick = onDeletePermanently,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("history_perm_delete_${item.historyId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteForever,
+                        contentDescription = "Delete permanently",
+                        tint = HistoryExpenseHighlight.copy(alpha = 0.85f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                FrostedGlassButton(
+                    onClick = onRestore,
+                    accentColor = HistoryActionBlue,
+                    contentColor = Color.White,
+                    shape = HistoryIconShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("history_restore_${item.historyId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Restore,
+                        contentDescription = "Restore entry",
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Restore",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
         }

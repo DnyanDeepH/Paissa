@@ -1,8 +1,10 @@
 package com.example.data.local.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+@Immutable
 @Entity(tableName = "recurring_entries")
 data class RecurringEntryEntity(
     @PrimaryKey(autoGenerate = true)

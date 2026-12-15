@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -75,6 +77,18 @@ import com.example.util.FormatCache
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+
+private val PeopleItemFadeInSpec = tween<Float>(durationMillis = 220)
+private val PeopleItemFadeOutSpec = tween<Float>(durationMillis = 180)
+private val PeopleItemPlacementSpec = spring<IntOffset>(dampingRatio = 0.78f, stiffness = 380f)
+private val PersonCardShape = RoundedCornerShape(18.dp)
+private val PersonAvatarShape = RoundedCornerShape(13.dp)
+private val PersonBadgeShape = RoundedCornerShape(6.dp)
+private val PersonRecordCardShape = RoundedCornerShape(16.dp)
+private val PersonRecordIconShape = RoundedCornerShape(11.dp)
+private val PersonCardBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+private val PersonDividerColor = Color.White.copy(alpha = 0.06f)
+private val PersonSummaryTextColor = Color(0xFFCBD5E1)
 
 private enum class PeopleFilter(val label: String) {
     ALL("All"),
@@ -638,166 +652,176 @@ fun PeopleScreen(
                     else -> "You'll Give"
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = cardBg,
-                    border = BorderStroke(1.dp, subtleBorder),
+                val formattedPending = remember(person.isFullySettled, person.totalPending, uiState.currencySymbol) {
+                    if (person.isFullySettled) {
+                        "${uiState.currencySymbol}0"
+                    } else {
+                        "${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalPending)}"
+                    }
+                }
+                val formattedGave = remember(person.totalLent, uiState.currencySymbol) {
+                    "Gave ${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalLent)}"
+                }
+                val formattedGot = remember(person.totalGot, uiState.currencySymbol) {
+                    "Got ${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalGot)}"
+                }
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
-                            fadeInSpec = tween(durationMillis = 220),
-                            fadeOutSpec = tween(durationMillis = 180),
-                            placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                            fadeInSpec = PeopleItemFadeInSpec,
+                            fadeOutSpec = PeopleItemFadeOutSpec,
+                            placementSpec = PeopleItemPlacementSpec
                         )
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(PersonCardShape)
+                        .background(cardBg, PersonCardShape)
+                        .border(PersonCardBorder, PersonCardShape)
                         .clickable { onSelectPerson(person.personName) }
+                        .padding(14.dp)
                         .testTag("person_card_${person.personName.replace(" ", "_").lowercase()}")
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        // Avatar Badge
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(PersonAvatarShape)
+                                .background(avatarColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            // Avatar Badge
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(avatarColor.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = initialChar,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = avatarColor
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            // Name & Entry Count
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = person.personName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "${person.transactions.size} ${if (person.transactions.size == 1) "entry" else "entries"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = mutedText
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            // Right-aligned Balance + Status Pill
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = if (person.isFullySettled) {
-                                        "${uiState.currencySymbol}0"
-                                    } else {
-                                        "${uiState.currencySymbol}${currencyFormatter.format(person.totalPending)}"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (person.isFullySettled) gotHighlight else Color.White
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = statusAccent.copy(alpha = 0.16f)
-                                ) {
-                                    Text(
-                                        text = statusBadgeLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = statusTextColor,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(6.dp))
-
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Open ${person.personName} records",
-                                tint = mutedText.copy(alpha = 0.7f),
-                                modifier = Modifier.size(20.dp)
+                            Text(
+                                text = initialChar,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = avatarColor
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
 
-                        // Clean Bottom Summary Strip (Gave | Got + Delete)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(gaveAccent)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "Gave ${uiState.currencySymbol}${currencyFormatter.format(person.totalLent)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFCBD5E1),
-                                        maxLines = 1
-                                    )
-                                }
+                        // Name & Entry Count
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = person.personName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${person.transactions.size} ${if (person.transactions.size == 1) "entry" else "entries"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mutedText
+                            )
+                        }
 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(gotAccent)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "Got ${uiState.currencySymbol}${currencyFormatter.format(person.totalGot)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFCBD5E1),
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                        Spacer(modifier = Modifier.width(8.dp))
 
-                            IconButton(
-                                onClick = { personPendingDelete = person.personName },
+                        // Right-aligned Balance + Status Pill
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = formattedPending,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (person.isFullySettled) gotHighlight else Color.White
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Box(
                                 modifier = Modifier
-                                    .size(30.dp)
-                                    .testTag("delete_person_list_btn_${person.personName.replace(" ", "_").lowercase()}")
+                                    .clip(PersonBadgeShape)
+                                    .background(statusAccent.copy(alpha = 0.16f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Delete ${person.personName}",
-                                    tint = dangerHighlight.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(18.dp)
+                                Text(
+                                    text = statusBadgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusTextColor
                                 )
                             }
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Open ${person.personName} records",
+                            tint = mutedText.copy(alpha = 0.7f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(PersonDividerColor)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Clean Bottom Summary Strip (Gave | Got + Delete)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(gaveAccent)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = formattedGave,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PersonSummaryTextColor,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(gotAccent)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = formattedGot,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PersonSummaryTextColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { personPendingDelete = person.personName },
+                            modifier = Modifier
+                                .size(30.dp)
+                                .testTag("delete_person_list_btn_${person.personName.replace(" ", "_").lowercase()}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Delete ${person.personName}",
+                                tint = dangerHighlight.copy(alpha = 0.8f),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -1210,98 +1234,98 @@ private fun PersonRecordDetailPage(
             }
             val accountName = accountNameMap[tx.accountId] ?: "Account"
 
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, subtleBorder),
+            val formattedAmount = remember(tx.amount, isGotEntry, currencySymbol) {
+                "${if (isGotEntry) "+" else "-"}$currencySymbol${FormatCache.formatCurrency(tx.amount)}"
+            }
+
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateItem(
-                        fadeInSpec = tween(durationMillis = 220),
-                        fadeOutSpec = tween(durationMillis = 180),
-                        placementSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                        fadeInSpec = PeopleItemFadeInSpec,
+                        fadeOutSpec = PeopleItemFadeOutSpec,
+                        placementSpec = PeopleItemPlacementSpec
                     )
-                    .testTag("person_record_item_${tx.id}")
+                    .clip(PersonRecordCardShape)
+                    .background(cardBg, PersonRecordCardShape)
+                    .border(PersonCardBorder, PersonRecordCardShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("person_record_item_${tx.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .size(40.dp)
+                        .clip(PersonRecordIconShape)
+                        .background(entryAccent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Icon(
+                        imageVector = if (isGotEntry) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                        contentDescription = entryLabel,
+                        tint = entryHighlight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(entryAccent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
+                            .clip(PersonBadgeShape)
+                            .background(entryAccent.copy(alpha = 0.16f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isGotEntry) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                            contentDescription = entryLabel,
-                            tint = entryHighlight,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = entryAccent.copy(alpha = 0.16f)
-                        ) {
-                            Text(
-                                text = entryLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = entryHighlight,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-
-                        if (tx.note.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = tx.note,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = "$accountName • $dateStr",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = mutedText
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "${if (isGotEntry) "+" else "-"}$currencySymbol${currencyFormatter.format(tx.amount)}",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = entryLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             fontWeight = FontWeight.Bold,
                             color = entryHighlight
                         )
+                    }
 
-                        IconButton(
-                            onClick = { onDeleteTransaction(tx) },
-                            modifier = Modifier.size(30.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Delete entry",
-                                tint = mutedText.copy(alpha = 0.7f),
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
+                    if (tx.note.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = tx.note,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "$accountName • $dateStr",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedText
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = formattedAmount,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = entryHighlight
+                    )
+
+                    IconButton(
+                        onClick = { onDeleteTransaction(tx) },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Delete entry",
+                            tint = mutedText.copy(alpha = 0.7f),
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
                 }
             }

@@ -151,12 +151,16 @@ fun PaisaApp(
 
     val context = LocalContext.current
     val view = LocalView.current
-    val hardwareHaptic = remember(context, view) { PaisaHapticFeedback(context, view) }
-    val effectiveHaptic = remember(uiState.settings.hapticFeedbackEnabled, hardwareHaptic) {
-        if (uiState.settings.hapticFeedbackEnabled) hardwareHaptic else NoOpHapticFeedback
+    val hardwareHaptic = remember(context, view) {
+        PaisaHapticFeedback(
+            context = context,
+            view = view,
+            initiallyEnabled = uiState.settings.hapticFeedbackEnabled
+        )
     }
+    hardwareHaptic.isEnabled = uiState.settings.hapticFeedbackEnabled
 
-    CompositionLocalProvider(LocalHapticFeedback provides effectiveHaptic) {
+    CompositionLocalProvider(LocalHapticFeedback provides hardwareHaptic) {
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
@@ -296,6 +300,7 @@ fun PaisaApp(
                                 viewModel.setPdfDefaults(holder, currency, dateFmt)
                             },
                             onSetHapticFeedback = { enabled ->
+                                hardwareHaptic.isEnabled = enabled
                                 viewModel.setHapticFeedbackEnabled(enabled)
                                 if (enabled) {
                                     hardwareHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -553,10 +558,6 @@ fun PaisaApp(
     }
 }
 
-private object NoOpHapticFeedback : HapticFeedback {
-    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
-}
-
 private val TopFrostVeilBrush = Brush.verticalGradient(
     colors = listOf(
         Color(0xFF0B0F17).copy(alpha = 0.72f),
@@ -652,18 +653,18 @@ private fun ScrollAwareAutoHidingFab(
     onAddTransactionClick: () -> Unit
 ) {
     val showFabNow = isFabVisibleProvider() && !hasUndoBanner
-    val fabScale by animateFloatAsState(
+    val fabScaleState = animateFloatAsState(
         targetValue = if (showFabNow) 1f else 0.56f,
         animationSpec = spring(dampingRatio = 0.76f, stiffness = 430f),
         label = "auto_hide_fab_scale"
     )
-    val fabAlpha by animateFloatAsState(
+    val fabAlphaState = animateFloatAsState(
         targetValue = if (showFabNow) 1f else 0f,
         animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
         label = "auto_hide_fab_alpha"
     )
     val fabTuckPx = with(LocalDensity.current) { 26.dp.toPx() }
-    val fabTranslationY by animateFloatAsState(
+    val fabTranslationYState = animateFloatAsState(
         targetValue = if (showFabNow) 0f else fabTuckPx,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "auto_hide_fab_y"
@@ -671,10 +672,11 @@ private fun ScrollAwareAutoHidingFab(
 
     Box(
         modifier = Modifier.graphicsLayer {
-            scaleX = fabScale
-            scaleY = fabScale
-            alpha = fabAlpha
-            translationY = fabTranslationY
+            val s = fabScaleState.value
+            scaleX = s
+            scaleY = s
+            alpha = fabAlphaState.value
+            translationY = fabTranslationYState.value
         }
     ) {
         if (isPeopleTab) {

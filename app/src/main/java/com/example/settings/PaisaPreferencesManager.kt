@@ -1,6 +1,7 @@
 package com.example.settings
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.example.data.model.CategoryItem
 import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+@Immutable
 data class PaisaSettings(
     val defaultAccountId: Long? = null,
     val hideBalances: Boolean = false,
@@ -101,6 +103,7 @@ data class PaisaSettings(
     }
 }
 
+@Immutable
 data class ManagedCategoryRow(
     val key: String,
     val displayName: String,
@@ -307,8 +310,28 @@ class PaisaPreferencesManager private constructor(context: Context) {
         writeStringList(hiddenKey, readStringList(hiddenKey).filterNot { it == name })
     }
 
-    fun toBackupJson(): JSONObject {
-        val s = getSettingsBlocking()
+    fun toBackupJson(
+        extraExpenseCategories: Collection<String> = emptyList(),
+        extraIncomeCategories: Collection<String> = emptyList()
+    ): JSONObject {
+        val s = synchronized(stateLock) {
+            val fresh = readSettings()
+            hasLoadedInitial = true
+            _settings.value = fresh
+            fresh
+        }
+        val mergedCustomExpense = mergeCustomCategoryNames(
+            existing = s.customExpenseCategories,
+            candidates = extraExpenseCategories,
+            renamedMap = s.renamedExpenseCategories,
+            type = TransactionType.EXPENSE
+        )
+        val mergedCustomIncome = mergeCustomCategoryNames(
+            existing = s.customIncomeCategories,
+            candidates = extraIncomeCategories,
+            renamedMap = s.renamedIncomeCategories,
+            type = TransactionType.INCOME
+        )
         return JSONObject().apply {
             put("defaultAccountId", s.defaultAccountId ?: -1L)
             put("hideBalances", s.hideBalances)
@@ -319,40 +342,164 @@ class PaisaPreferencesManager private constructor(context: Context) {
             put("pdfAccountHolderName", s.pdfAccountHolderName)
             put("currencySymbol", s.currencySymbol)
             put("pdfDateFormat", s.pdfDateFormat)
-            put("customExpenseCategories", JSONArray(s.customExpenseCategories))
-            put("customIncomeCategories", JSONArray(s.customIncomeCategories))
-            put("hiddenExpenseCategories", JSONArray(s.hiddenExpenseCategories.toList()))
-            put("hiddenIncomeCategories", JSONArray(s.hiddenIncomeCategories.toList()))
-            put("renamedExpenseCategories", JSONObject(s.renamedExpenseCategories))
-            put("renamedIncomeCategories", JSONObject(s.renamedIncomeCategories))
+            put("customExpenseCategories", listToJsonArray(mergedCustomExpense))
+            put("customIncomeCategories", listToJsonArray(mergedCustomIncome))
+            put("hiddenExpenseCategories", listToJsonArray(s.hiddenExpenseCategories))
+            put("hiddenIncomeCategories", listToJsonArray(s.hiddenIncomeCategories))
+            put("renamedExpenseCategories", mapToJsonObject(s.renamedExpenseCategories))
+            put("renamedIncomeCategories", mapToJsonObject(s.renamedIncomeCategories))
             put("hapticFeedbackEnabled", s.hapticFeedbackEnabled)
             put("historyRetentionDays", s.historyRetentionDays)
             put("monthlyBackupReminderEnabled", s.monthlyBackupReminderEnabled)
         }
     }
 
-    fun restoreFromBackupJson(json: JSONObject) = mutatePrefs {
+    fun restoreFromBackupJson(
+        json: JSONObject?,
+        categoriesJson: JSONObject? = null,
+        expenseCategoriesInLedger: Collection<String> = emptyList(),
+        incomeCategoriesInLedger: Collection<String> = emptyList()
+    ) = mutatePrefs {
         val editor = prefs.edit()
-        if (json.has("defaultAccountId")) editor.putLong(KEY_DEFAULT_ACCOUNT_ID, json.optLong("defaultAccountId", -1L))
-        if (json.has("hideBalances")) editor.putBoolean(KEY_HIDE_BALANCES, json.optBoolean("hideBalances", false))
-        if (json.has("autoLockDelaySeconds")) editor.putInt(KEY_AUTO_LOCK_DELAY, json.optInt("autoLockDelaySeconds", 10))
-        if (json.has("dailyReminderEnabled")) editor.putBoolean(KEY_REMINDER_ENABLED, json.optBoolean("dailyReminderEnabled", false))
-        if (json.has("dailyReminderHour")) editor.putInt(KEY_REMINDER_HOUR, json.optInt("dailyReminderHour", 21))
-        if (json.has("dailyReminderMinute")) editor.putInt(KEY_REMINDER_MINUTE, json.optInt("dailyReminderMinute", 0))
-        if (json.has("pdfAccountHolderName")) editor.putString(KEY_PDF_HOLDER_NAME, json.optString("pdfAccountHolderName", ""))
-        if (json.has("currencySymbol")) editor.putString(KEY_CURRENCY_SYMBOL, json.optString("currencySymbol", "₹"))
-        if (json.has("pdfDateFormat")) editor.putString(KEY_PDF_DATE_FORMAT, json.optString("pdfDateFormat", "dd MMM yyyy"))
-        if (json.has("hapticFeedbackEnabled")) editor.putBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, json.optBoolean("hapticFeedbackEnabled", true))
-        if (json.has("historyRetentionDays")) editor.putInt(KEY_HISTORY_RETENTION_DAYS, json.optInt("historyRetentionDays", 0))
-        if (json.has("monthlyBackupReminderEnabled")) editor.putBoolean(KEY_MONTHLY_BACKUP_REMINDER_ENABLED, json.optBoolean("monthlyBackupReminderEnabled", false))
-        editor.apply()
+        if (json != null) {
+            if (json.has("defaultAccountId")) editor.putLong(KEY_DEFAULT_ACCOUNT_ID, json.optLong("defaultAccountId", -1L))
+            if (json.has("hideBalances")) editor.putBoolean(KEY_HIDE_BALANCES, json.optBoolean("hideBalances", false))
+            if (json.has("autoLockDelaySeconds")) editor.putInt(KEY_AUTO_LOCK_DELAY, json.optInt("autoLockDelaySeconds", 10))
+            if (json.has("dailyReminderEnabled")) editor.putBoolean(KEY_REMINDER_ENABLED, json.optBoolean("dailyReminderEnabled", false))
+            if (json.has("dailyReminderHour")) editor.putInt(KEY_REMINDER_HOUR, json.optInt("dailyReminderHour", 21))
+            if (json.has("dailyReminderMinute")) editor.putInt(KEY_REMINDER_MINUTE, json.optInt("dailyReminderMinute", 0))
+            if (json.has("pdfAccountHolderName")) editor.putString(KEY_PDF_HOLDER_NAME, json.optString("pdfAccountHolderName", ""))
+            if (json.has("currencySymbol")) editor.putString(KEY_CURRENCY_SYMBOL, json.optString("currencySymbol", "₹"))
+            if (json.has("pdfDateFormat")) editor.putString(KEY_PDF_DATE_FORMAT, json.optString("pdfDateFormat", "dd MMM yyyy"))
+            if (json.has("hapticFeedbackEnabled")) editor.putBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, json.optBoolean("hapticFeedbackEnabled", true))
+            if (json.has("historyRetentionDays")) editor.putInt(KEY_HISTORY_RETENTION_DAYS, json.optInt("historyRetentionDays", 0))
+            if (json.has("monthlyBackupReminderEnabled")) editor.putBoolean(KEY_MONTHLY_BACKUP_REMINDER_ENABLED, json.optBoolean("monthlyBackupReminderEnabled", false))
+        }
 
-        json.optJSONArray("customExpenseCategories")?.let { writeStringList(KEY_CUSTOM_EXPENSE_CATS, jsonArrayToList(it)) }
-        json.optJSONArray("customIncomeCategories")?.let { writeStringList(KEY_CUSTOM_INCOME_CATS, jsonArrayToList(it)) }
-        json.optJSONArray("hiddenExpenseCategories")?.let { writeStringList(KEY_HIDDEN_EXPENSE_CATS, jsonArrayToList(it)) }
-        json.optJSONArray("hiddenIncomeCategories")?.let { writeStringList(KEY_HIDDEN_INCOME_CATS, jsonArrayToList(it)) }
-        json.optJSONObject("renamedExpenseCategories")?.let { writeStringMap(KEY_RENAMED_EXPENSE_CATS, jsonObjectToMap(it)) }
-        json.optJSONObject("renamedIncomeCategories")?.let { writeStringMap(KEY_RENAMED_INCOME_CATS, jsonObjectToMap(it)) }
+        val restoredRenamedExpense = LinkedHashMap<String, String>().apply {
+            readStringMapFromJson(categoriesJson, "renamedExpenseCategories")?.let(::putAll)
+            readStringMapFromJson(json, "renamedExpenseCategories")?.let(::putAll)
+        }
+        val restoredRenamedIncome = LinkedHashMap<String, String>().apply {
+            readStringMapFromJson(categoriesJson, "renamedIncomeCategories")?.let(::putAll)
+            readStringMapFromJson(json, "renamedIncomeCategories")?.let(::putAll)
+        }
+
+        val rawCustomExpense = buildList {
+            readStringListFromJson(json, "customExpenseCategories")?.let(::addAll)
+            readStringListFromJson(categoriesJson, "customExpenseCategories")?.let(::addAll)
+        }
+        val rawCustomIncome = buildList {
+            readStringListFromJson(json, "customIncomeCategories")?.let(::addAll)
+            readStringListFromJson(categoriesJson, "customIncomeCategories")?.let(::addAll)
+        }
+
+        // Always merge any custom categories used in restored transactions/recurring entries
+        // so custom categories (e.g. Rent, Laundry) are never lost or orphaned on restore.
+        val finalCustomExpense = mergeCustomCategoryNames(
+            existing = rawCustomExpense,
+            candidates = expenseCategoriesInLedger,
+            renamedMap = restoredRenamedExpense,
+            type = TransactionType.EXPENSE
+        )
+        val finalCustomIncome = mergeCustomCategoryNames(
+            existing = rawCustomIncome,
+            candidates = incomeCategoriesInLedger,
+            renamedMap = restoredRenamedIncome,
+            type = TransactionType.INCOME
+        )
+
+        val restoredHiddenExpense = buildList {
+            readStringListFromJson(json, "hiddenExpenseCategories")?.let(::addAll)
+            readStringListFromJson(categoriesJson, "hiddenExpenseCategories")?.let(::addAll)
+        }
+            .distinct()
+            .filterNot { hiddenName ->
+                // Never hide a custom category that has active restored entries
+                expenseCategoriesInLedger.any { it.equals(hiddenName, ignoreCase = true) } &&
+                    finalCustomExpense.any { it.equals(hiddenName, ignoreCase = true) }
+            }
+        val restoredHiddenIncome = buildList {
+            readStringListFromJson(json, "hiddenIncomeCategories")?.let(::addAll)
+            readStringListFromJson(categoriesJson, "hiddenIncomeCategories")?.let(::addAll)
+        }
+            .distinct()
+            .filterNot { hiddenName ->
+                incomeCategoriesInLedger.any { it.equals(hiddenName, ignoreCase = true) } &&
+                    finalCustomIncome.any { it.equals(hiddenName, ignoreCase = true) }
+            }
+
+        editor.putString(KEY_CUSTOM_EXPENSE_CATS, listToJsonArray(finalCustomExpense).toString())
+        editor.putString(KEY_CUSTOM_INCOME_CATS, listToJsonArray(finalCustomIncome).toString())
+        editor.putString(KEY_HIDDEN_EXPENSE_CATS, listToJsonArray(restoredHiddenExpense).toString())
+        editor.putString(KEY_HIDDEN_INCOME_CATS, listToJsonArray(restoredHiddenIncome).toString())
+        editor.putString(KEY_RENAMED_EXPENSE_CATS, mapToJsonObject(restoredRenamedExpense).toString())
+        editor.putString(KEY_RENAMED_INCOME_CATS, mapToJsonObject(restoredRenamedIncome).toString())
+        // Synchronous commit on IO thread guarantees restored categories are durably persisted immediately
+        editor.commit()
+    }
+
+    private fun mergeCustomCategoryNames(
+        existing: List<String>,
+        candidates: Collection<String>,
+        renamedMap: Map<String, String>,
+        type: TransactionType
+    ): List<String> {
+        val defaultNames = if (type == TransactionType.INCOME) {
+            DefaultCategories.incomeCategories.map { it.name }
+        } else {
+            DefaultCategories.expenseCategories.map { it.name }
+        }
+        val reservedLower = HashSet<String>().apply {
+            defaultNames.forEach { add(it.lowercase()) }
+            renamedMap.values.forEach { if (it.isNotBlank()) add(it.trim().lowercase()) }
+        }
+        val seen = HashSet<String>()
+        val result = ArrayList<String>()
+
+        fun addIfCustom(raw: String) {
+            val clean = raw.trim()
+            if (clean.isBlank()) return
+            val lower = clean.lowercase()
+            if (lower in reservedLower) return
+            if (seen.add(lower)) {
+                result.add(clean)
+            }
+        }
+
+        existing.forEach(::addIfCustom)
+        candidates.forEach(::addIfCustom)
+        return result
+    }
+
+    private fun readStringListFromJson(json: JSONObject?, key: String): List<String>? {
+        if (json == null || !json.has(key) || json.isNull(key)) return null
+        val arr = json.optJSONArray(key)
+        if (arr != null) return jsonArrayToList(arr)
+        val rawStr = json.optString(key, "").trim()
+        if (rawStr.startsWith("[")) {
+            return try {
+                jsonArrayToList(JSONArray(rawStr))
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
+    }
+
+    private fun readStringMapFromJson(json: JSONObject?, key: String): Map<String, String>? {
+        if (json == null || !json.has(key) || json.isNull(key)) return null
+        val obj = json.optJSONObject(key)
+        if (obj != null) return jsonObjectToMap(obj)
+        val rawStr = json.optString(key, "").trim()
+        if (rawStr.startsWith("{")) {
+            return try {
+                jsonObjectToMap(JSONObject(rawStr))
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
     }
 
     private fun readStringList(key: String): List<String> {
@@ -365,7 +512,7 @@ class PaisaPreferencesManager private constructor(context: Context) {
     }
 
     private fun writeStringList(key: String, list: List<String>) {
-        prefs.edit().putString(key, JSONArray(list).toString()).apply()
+        prefs.edit().putString(key, listToJsonArray(list).toString()).apply()
     }
 
     private fun readStringMap(key: String): Map<String, String> {
@@ -378,11 +525,25 @@ class PaisaPreferencesManager private constructor(context: Context) {
     }
 
     private fun writeStringMap(key: String, map: Map<String, String>) {
-        prefs.edit().putString(key, JSONObject(map).toString()).apply()
+        prefs.edit().putString(key, mapToJsonObject(map).toString()).apply()
+    }
+
+    private fun listToJsonArray(list: Collection<String>): JSONArray {
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        return arr
+    }
+
+    private fun mapToJsonObject(map: Map<String, String>): JSONObject {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        return obj
     }
 
     private fun jsonArrayToList(arr: JSONArray): List<String> {
-        return List(arr.length()) { idx -> arr.optString(idx) }.filter { it.isNotBlank() }
+        return List(arr.length()) { idx ->
+            if (arr.isNull(idx)) "" else arr.optString(idx, "").trim()
+        }.filter { it.isNotBlank() }
     }
 
     private fun jsonObjectToMap(obj: JSONObject): Map<String, String> {

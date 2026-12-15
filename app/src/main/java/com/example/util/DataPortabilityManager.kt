@@ -50,6 +50,20 @@ object DataPortabilityManager {
             val transactions = repository.getAllTransactionsSnapshot()
             val recurring = repository.getAllRecurringEntriesSnapshot()
 
+            val expenseCategoriesInLedger = buildList {
+                transactions.forEach { if (it.type == TransactionType.EXPENSE.name && it.category.isNotBlank()) add(it.category.trim()) }
+                recurring.forEach { if (it.type == TransactionType.EXPENSE.name && it.category.isNotBlank()) add(it.category.trim()) }
+            }
+            val incomeCategoriesInLedger = buildList {
+                transactions.forEach { if (it.type == TransactionType.INCOME.name && it.category.isNotBlank()) add(it.category.trim()) }
+                recurring.forEach { if (it.type == TransactionType.INCOME.name && it.category.isNotBlank()) add(it.category.trim()) }
+            }
+
+            val settingsJson = preferencesManager.toBackupJson(
+                extraExpenseCategories = expenseCategoriesInLedger,
+                extraIncomeCategories = incomeCategoriesInLedger
+            )
+
             val root = JSONObject().apply {
                 put("app", "Paisa")
                 put("schemaVersion", BACKUP_SCHEMA_VERSION)
@@ -75,7 +89,7 @@ object DataPortabilityManager {
                             if (tx.toAccountId != null) put("toAccountId", tx.toAccountId)
                             put("amount", tx.amount)
                             put("type", tx.type)
-                            put("category", tx.category)
+                            put("category", tx.category.trim())
                             put("note", tx.note)
                             put("timestamp", tx.timestamp)
                             if (tx.personName != null) put("personName", tx.personName)
@@ -91,7 +105,7 @@ object DataPortabilityManager {
                             put("title", rec.title)
                             put("amount", rec.amount)
                             put("type", rec.type)
-                            put("category", rec.category)
+                            put("category", rec.category.trim())
                             put("accountId", rec.accountId)
                             put("dayOfMonth", rec.dayOfMonth)
                             put("note", rec.note)
@@ -101,14 +115,29 @@ object DataPortabilityManager {
                     }
                 })
 
-                put("settings", preferencesManager.toBackupJson())
+                put("settings", settingsJson)
+                put("categories", JSONObject().apply {
+                    put("customExpenseCategories", settingsJson.optJSONArray("customExpenseCategories") ?: JSONArray())
+                    put("customIncomeCategories", settingsJson.optJSONArray("customIncomeCategories") ?: JSONArray())
+                    put("hiddenExpenseCategories", settingsJson.optJSONArray("hiddenExpenseCategories") ?: JSONArray())
+                    put("hiddenIncomeCategories", settingsJson.optJSONArray("hiddenIncomeCategories") ?: JSONArray())
+                    put("renamedExpenseCategories", settingsJson.optJSONObject("renamedExpenseCategories") ?: JSONObject())
+                    put("renamedIncomeCategories", settingsJson.optJSONObject("renamedIncomeCategories") ?: JSONObject())
+                })
             }
 
-            context.contentResolver.openOutputStream(uri)?.use { out ->
+            val outputStream = try {
+                context.contentResolver.openOutputStream(uri, "wt")
+            } catch (_: Exception) {
+                null
+            } ?: context.contentResolver.openOutputStream(uri)
+                ?: return@withContext Result.failure(IllegalStateException("Unable to open destination file"))
+
+            outputStream.use { out ->
                 OutputStreamWriter(out, Charsets.UTF_8).use { writer ->
                     writer.write(root.toString(2))
                 }
-            } ?: return@withContext Result.failure(IllegalStateException("Unable to open destination file"))
+            }
 
             Result.success(
                 BackupRestoreSummary(
@@ -166,14 +195,23 @@ object DataPortabilityManager {
                     val person = if (obj.has("personName") && !obj.isNull("personName")) {
                         obj.optString("personName").takeIf { it.isNotBlank() }
                     } else null
+                    val rawType = obj.optString("type", TransactionType.EXPENSE.name).trim()
+                    val parsedType = TransactionType.fromString(rawType.ifBlank { TransactionType.EXPENSE.name }).name
+                    val fallbackCategory = when (parsedType) {
+                        TransactionType.INCOME.name -> "Other Income"
+                        TransactionType.LENT.name -> "Gave to Person"
+                        TransactionType.TRANSFER.name -> "Transfer"
+                        else -> "Other Expense"
+                    }
+                    val parsedCategory = parseCategoryName(obj, fallbackCategory)
                     transactions.add(
                         TransactionEntity(
                             id = obj.optLong("id", 0L),
                             accountId = obj.optLong("accountId", 1L),
                             toAccountId = toAcc,
                             amount = obj.optDouble("amount", 0.0),
-                            type = obj.optString("type", TransactionType.EXPENSE.name),
-                            category = obj.optString("category", "Other Expense"),
+                            type = parsedType,
+                            category = parsedCategory,
                             note = obj.optString("note", ""),
                             timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                             personName = person,
@@ -191,13 +229,20 @@ object DataPortabilityManager {
                     val lastLogged = if (obj.has("lastLoggedMonth") && !obj.isNull("lastLoggedMonth")) {
                         obj.optString("lastLoggedMonth").takeIf { it.isNotBlank() }
                     } else null
+                    val rawType = obj.optString("type", TransactionType.EXPENSE.name).trim()
+                    val parsedType = TransactionType.fromString(rawType.ifBlank { TransactionType.EXPENSE.name }).name
+                    val fallbackCategory = if (parsedType == TransactionType.INCOME.name) {
+                        "Other Income"
+                    } else {
+                        "Bills & Utilities"
+                    }
                     recurring.add(
                         RecurringEntryEntity(
                             id = obj.optLong("id", 0L),
                             title = obj.optString("title", "Recurring"),
                             amount = obj.optDouble("amount", 0.0),
-                            type = obj.optString("type", TransactionType.EXPENSE.name),
-                            category = obj.optString("category", "Bills & Utilities"),
+                            type = parsedType,
+                            category = parseCategoryName(obj, fallbackCategory),
                             accountId = obj.optLong("accountId", 1L),
                             dayOfMonth = obj.optInt("dayOfMonth", 1).coerceIn(1, 28),
                             note = obj.optString("note", ""),
@@ -208,15 +253,28 @@ object DataPortabilityManager {
                 }
             }
 
+            val restoredExpenseCategories = buildList {
+                transactions.forEach { if (it.type == TransactionType.EXPENSE.name) add(it.category) }
+                recurring.forEach { if (it.type == TransactionType.EXPENSE.name) add(it.category) }
+            }
+            val restoredIncomeCategories = buildList {
+                transactions.forEach { if (it.type == TransactionType.INCOME.name) add(it.category) }
+                recurring.forEach { if (it.type == TransactionType.INCOME.name) add(it.category) }
+            }
+
+            // Restore settings & custom categories atomically before emitting new Room rows
+            preferencesManager.restoreFromBackupJson(
+                json = root.optJSONObject("settings"),
+                categoriesJson = root.optJSONObject("categories"),
+                expenseCategoriesInLedger = restoredExpenseCategories,
+                incomeCategoriesInLedger = restoredIncomeCategories
+            )
+
             repository.replaceAllFromBackup(
                 accounts = accounts,
                 transactions = transactions,
                 recurringEntries = recurring
             )
-
-            root.optJSONObject("settings")?.let { settingsObj ->
-                preferencesManager.restoreFromBackupJson(settingsObj)
-            }
 
             Result.success(
                 BackupRestoreSummary(
@@ -228,6 +286,20 @@ object DataPortabilityManager {
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun parseCategoryName(obj: JSONObject, fallback: String): String {
+        val direct = if (obj.has("category") && !obj.isNull("category")) {
+            obj.optString("category", "").trim()
+        } else ""
+        if (direct.isNotBlank()) return direct
+
+        val alt = if (obj.has("categoryName") && !obj.isNull("categoryName")) {
+            obj.optString("categoryName", "").trim()
+        } else ""
+        if (alt.isNotBlank()) return alt
+
+        return fallback
     }
 
     suspend fun exportCsv(
