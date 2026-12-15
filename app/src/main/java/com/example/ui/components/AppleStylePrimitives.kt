@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val RollingNumberEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 private val SwipeCardShape = RoundedCornerShape(16.dp)
@@ -166,29 +167,46 @@ fun PrivacyRevealText(
     overflow: TextOverflow = TextOverflow.Ellipsis,
     modifier: Modifier = Modifier
 ) {
-    AnimatedContent(
-        targetState = isHidden,
-        transitionSpec = {
-            (fadeIn(tween(200)) + scaleIn(
-                initialScale = 0.94f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
-            )) togetherWith (fadeOut(tween(150)) + scaleOut(
-                targetScale = 0.94f,
-                animationSpec = tween(150)
-            ))
-        },
-        label = "privacy_reveal",
-        modifier = modifier
-    ) { hidden ->
-        Text(
-            text = if (hidden) hiddenText else visibleText,
-            style = style.copy(fontFeatureSettings = "tnum"),
-            fontWeight = fontWeight,
-            color = color,
-            maxLines = maxLines,
-            overflow = overflow
-        )
+    val revealScale = remember { Animatable(1f) }
+    val revealAlpha = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isHidden) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        revealScale.snapTo(0.94f)
+        revealAlpha.snapTo(0.35f)
+        kotlinx.coroutines.coroutineScope {
+            launch {
+                revealScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                )
+            }
+            launch {
+                revealAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                )
+            }
+        }
     }
+
+    Text(
+        text = if (isHidden) hiddenText else visibleText,
+        style = style.copy(fontFeatureSettings = "tnum"),
+        fontWeight = fontWeight,
+        color = color,
+        maxLines = maxLines,
+        overflow = overflow,
+        modifier = modifier.graphicsLayer {
+            scaleX = revealScale.value
+            scaleY = revealScale.value
+            alpha = revealAlpha.value
+        }
+    )
 }
 
 /**

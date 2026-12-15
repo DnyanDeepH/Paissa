@@ -73,8 +73,9 @@ class PaisaViewModel(
     private var undoDismissJob: Job? = null
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.ensureDefaultAccountsExist()
+            delay(350L)
             processDueRecurringEntries()
             pruneExpiredDeletedHistory()
         }

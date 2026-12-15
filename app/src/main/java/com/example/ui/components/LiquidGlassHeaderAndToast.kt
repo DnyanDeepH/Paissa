@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.viewmodel.UndoActionType
 import com.example.ui.viewmodel.UndoBannerState
+import com.example.util.rememberSampledDrawableBitmap
 
 private val TopIslandCoreBrush = Brush.verticalGradient(
     colors = listOf(
@@ -199,12 +200,6 @@ fun CollapsingFrostedTopBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = 14.dp,
-                    shape = TopBarTrackShape,
-                    ambientColor = Color.Black.copy(alpha = 0.65f),
-                    spotColor = Color.Black.copy(alpha = 0.78f)
-                )
                 .clip(TopBarTrackShape)
                 .background(TopBarTrackBaseBrush, TopBarTrackShape)
                 .border(BorderStroke(1.dp, TopBarTrackRimBrush), TopBarTrackShape)
@@ -273,14 +268,27 @@ fun CollapsingFrostedTopBar(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.paisa_app_icon_1795088252077),
-                            contentDescription = "Paisa",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .scale(1.38f)
+                        val brandBitmap = rememberSampledDrawableBitmap(
+                            resId = R.drawable.paisa_app_icon_1795088252077,
+                            targetSizeDp = 48.dp
                         )
+                        if (brandBitmap != null) {
+                            Image(
+                                bitmap = brandBitmap,
+                                contentDescription = "Paisa",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .scale(1.38f)
+                            )
+                        } else {
+                            Text(
+                                text = "₹",
+                                color = Color(0xFF38BDF8),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))

@@ -22,6 +22,7 @@ import com.example.ui.viewmodel.PaisaViewModel
 import com.example.ui.viewmodel.PaisaViewModelFactory
 import com.example.widget.PaisaWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -55,22 +56,6 @@ class MainActivity : FragmentActivity() {
 
         // Lock immediately on cold launch from fast prefs check (zero Binder IPC stall during first frame)
         isAppLocked = appLockManager.isLockEnabledFast()
-
-        // Refresh biometric capabilities and Daily Reminder off the main UI thread
-        lifecycleScope.launch(Dispatchers.Default) {
-            appLockManager.refreshCapabilities()
-        }
-        lifecycleScope.launch(Dispatchers.IO) {
-            val currentSettings = preferencesManager.settings.value
-            if (currentSettings.dailyReminderEnabled) {
-                DailyReminderScheduler.ensureNotificationChannel(applicationContext)
-                DailyReminderScheduler.scheduleDailyReminder(
-                    context = applicationContext,
-                    hour = currentSettings.dailyReminderHour,
-                    minute = currentSettings.dailyReminderMinute
-                )
-            }
-        }
 
         setContent {
             MyApplicationTheme {
@@ -107,6 +92,26 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+
+        // Defer non-urgent startup Binder IPCs (biometrics, alarms, home widgets) until strictly
+        // after the first Compose frame commits so SurfaceSyncGroup never hits its 1000ms timeout.
+        window.decorView.post {
+            lifecycleScope.launch(Dispatchers.IO) {
+                delay(350L)
+                appLockManager.refreshCapabilities()
+                val currentSettings = preferencesManager.getSettingsBlocking()
+                if (currentSettings.dailyReminderEnabled) {
+                    DailyReminderScheduler.ensureNotificationChannel(applicationContext)
+                    DailyReminderScheduler.scheduleDailyReminder(
+                        context = applicationContext,
+                        hour = currentSettings.dailyReminderHour,
+                        minute = currentSettings.dailyReminderMinute
+                    )
+                }
+                delay(250L)
+                PaisaWidgetProvider.updateAllWidgets(applicationContext)
+            }
+        }
     }
 
     override fun onStart() {
@@ -124,12 +129,10 @@ class MainActivity : FragmentActivity() {
         }
         lastBackgroundedAt = 0L
         if (resumedFromBackground) {
-            lifecycleScope.launch(Dispatchers.Default) {
+            lifecycleScope.launch(Dispatchers.IO) {
                 appLockManager.refreshCapabilities()
+                PaisaWidgetProvider.updateAllWidgets(applicationContext)
             }
-        }
-        lifecycleScope.launch(Dispatchers.IO) {
-            PaisaWidgetProvider.updateAllWidgets(applicationContext)
         }
     }
 

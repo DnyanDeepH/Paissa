@@ -4,9 +4,13 @@ import android.content.Context
 import com.example.data.model.CategoryItem
 import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -107,12 +111,47 @@ data class ManagedCategoryRow(
 
 class PaisaPreferencesManager private constructor(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val _settings = MutableStateFlow(readSettings())
+    private val appContext = context.applicationContext
+    private val prefs by lazy {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    private val stateLock = Any()
+    @Volatile
+    private var hasLoadedInitial = false
+
+    private val _settings = MutableStateFlow(PaisaSettings())
     val settings: StateFlow<PaisaSettings> = _settings.asStateFlow()
 
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            synchronized(stateLock) {
+                if (!hasLoadedInitial) {
+                    _settings.value = readSettings()
+                    hasLoadedInitial = true
+                }
+            }
+        }
+    }
+
+    /**
+     * Ensures settings are loaded from SharedPreferences (intended for background IO callers).
+     */
+    fun getSettingsBlocking(): PaisaSettings {
+        if (hasLoadedInitial) return _settings.value
+        return synchronized(stateLock) {
+            if (!hasLoadedInitial) {
+                _settings.value = readSettings()
+                hasLoadedInitial = true
+            }
+            _settings.value
+        }
+    }
+
     fun refresh() {
-        _settings.value = readSettings()
+        synchronized(stateLock) {
+            _settings.value = readSettings()
+            hasLoadedInitial = true
+        }
     }
 
     private fun readSettings(): PaisaSettings {
@@ -140,128 +179,136 @@ class PaisaPreferencesManager private constructor(context: Context) {
         )
     }
 
-    fun setDefaultAccountId(accountId: Long?) {
+    private inline fun mutatePrefs(block: () -> Unit) {
+        synchronized(stateLock) {
+            block()
+            hasLoadedInitial = true
+            _settings.value = readSettings()
+        }
+    }
+
+    fun setDefaultAccountId(accountId: Long?) = mutatePrefs {
         prefs.edit().putLong(KEY_DEFAULT_ACCOUNT_ID, accountId ?: -1L).apply()
-        _settings.value = readSettings()
     }
 
-    fun setHideBalances(hide: Boolean) {
+    fun setHideBalances(hide: Boolean) = mutatePrefs {
         prefs.edit().putBoolean(KEY_HIDE_BALANCES, hide).apply()
-        _settings.value = readSettings()
     }
 
-    fun setAutoLockDelaySeconds(seconds: Int) {
+    fun setAutoLockDelaySeconds(seconds: Int) = mutatePrefs {
         prefs.edit().putInt(KEY_AUTO_LOCK_DELAY, seconds).apply()
-        _settings.value = readSettings()
     }
 
-    fun setDailyReminder(enabled: Boolean, hour: Int = _settings.value.dailyReminderHour, minute: Int = _settings.value.dailyReminderMinute) {
+    fun setDailyReminder(enabled: Boolean, hour: Int = _settings.value.dailyReminderHour, minute: Int = _settings.value.dailyReminderMinute) = mutatePrefs {
         prefs.edit()
             .putBoolean(KEY_REMINDER_ENABLED, enabled)
             .putInt(KEY_REMINDER_HOUR, hour.coerceIn(0, 23))
             .putInt(KEY_REMINDER_MINUTE, minute.coerceIn(0, 59))
             .apply()
-        _settings.value = readSettings()
     }
 
-    fun setPdfDefaults(holderName: String, currencySymbol: String, dateFormat: String) {
+    fun setPdfDefaults(holderName: String, currencySymbol: String, dateFormat: String) = mutatePrefs {
         prefs.edit()
             .putString(KEY_PDF_HOLDER_NAME, holderName.trim())
             .putString(KEY_CURRENCY_SYMBOL, currencySymbol.ifBlank { "₹" })
             .putString(KEY_PDF_DATE_FORMAT, dateFormat.ifBlank { "dd MMM yyyy" })
             .apply()
-        _settings.value = readSettings()
     }
 
-    fun setHapticFeedbackEnabled(enabled: Boolean) {
+    fun setHapticFeedbackEnabled(enabled: Boolean) = mutatePrefs {
         prefs.edit().putBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, enabled).apply()
-        _settings.value = readSettings()
     }
 
-    fun setHistoryRetentionDays(days: Int) {
+    fun setHistoryRetentionDays(days: Int) = mutatePrefs {
         val validDays = if (days in listOf(0, 30, 90)) days else 0
         prefs.edit().putInt(KEY_HISTORY_RETENTION_DAYS, validDays).apply()
-        _settings.value = readSettings()
     }
 
-    fun setMonthlyBackupReminder(enabled: Boolean) {
+    fun setMonthlyBackupReminder(enabled: Boolean) = mutatePrefs {
         prefs.edit().putBoolean(KEY_MONTHLY_BACKUP_REMINDER_ENABLED, enabled).apply()
-        _settings.value = readSettings()
     }
 
-    fun recordLastBackupTimestamp(timestampMillis: Long = System.currentTimeMillis()) {
+    fun recordLastBackupTimestamp(timestampMillis: Long = System.currentTimeMillis()) = mutatePrefs {
         prefs.edit().putLong(KEY_LAST_BACKUP_TIMESTAMP, timestampMillis).apply()
-        _settings.value = readSettings()
     }
 
     fun addCustomCategory(name: String, type: TransactionType): Boolean {
         val clean = name.trim()
         if (clean.isBlank()) return false
-        val current = _settings.value
-        val existingAll = current.getAllManagedCategories(type)
-        if (existingAll.any { it.displayName.equals(clean, ignoreCase = true) || it.key.equals(clean, ignoreCase = true) }) {
-            return false
+        return synchronized(stateLock) {
+            val current = getSettingsBlocking()
+            val existingAll = current.getAllManagedCategories(type)
+            if (existingAll.any { it.displayName.equals(clean, ignoreCase = true) || it.key.equals(clean, ignoreCase = true) }) {
+                return@synchronized false
+            }
+            val key = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
+            val updated = readStringList(key) + clean
+            writeStringList(key, updated)
+            hasLoadedInitial = true
+            _settings.value = readSettings()
+            true
         }
-        val key = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
-        val updated = readStringList(key) + clean
-        writeStringList(key, updated)
-        _settings.value = readSettings()
-        return true
     }
 
     fun renameCategory(originalKey: String, newName: String, isCustom: Boolean, type: TransactionType): String? {
         val clean = newName.trim()
         if (clean.isBlank()) return null
-        val current = _settings.value
-        val previousDisplayName = current.getAllManagedCategories(type)
-            .firstOrNull { it.key == originalKey }?.displayName ?: originalKey
+        return synchronized(stateLock) {
+            val current = getSettingsBlocking()
+            val previousDisplayName = current.getAllManagedCategories(type)
+                .firstOrNull { it.key == originalKey }?.displayName ?: originalKey
 
-        if (isCustom) {
-            val listKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
-            val hiddenKey = if (type == TransactionType.INCOME) KEY_HIDDEN_INCOME_CATS else KEY_HIDDEN_EXPENSE_CATS
-            val list = readStringList(listKey).map { if (it == originalKey) clean else it }
-            writeStringList(listKey, list)
-            val hidden = readStringList(hiddenKey).map { if (it == originalKey) clean else it }
-            writeStringList(hiddenKey, hidden)
-        } else {
-            val mapKey = if (type == TransactionType.INCOME) KEY_RENAMED_INCOME_CATS else KEY_RENAMED_EXPENSE_CATS
-            val map = readStringMap(mapKey).toMutableMap()
-            if (clean == originalKey) {
-                map.remove(originalKey)
+            if (isCustom) {
+                val listKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
+                val hiddenKey = if (type == TransactionType.INCOME) KEY_HIDDEN_INCOME_CATS else KEY_HIDDEN_EXPENSE_CATS
+                val list = readStringList(listKey).map { if (it == originalKey) clean else it }
+                writeStringList(listKey, list)
+                val hidden = readStringList(hiddenKey).map { if (it == originalKey) clean else it }
+                writeStringList(hiddenKey, hidden)
             } else {
-                map[originalKey] = clean
+                val mapKey = if (type == TransactionType.INCOME) KEY_RENAMED_INCOME_CATS else KEY_RENAMED_EXPENSE_CATS
+                val map = readStringMap(mapKey).toMutableMap()
+                if (clean == originalKey) {
+                    map.remove(originalKey)
+                } else {
+                    map[originalKey] = clean
+                }
+                writeStringMap(mapKey, map)
             }
-            writeStringMap(mapKey, map)
+            hasLoadedInitial = true
+            _settings.value = readSettings()
+            previousDisplayName
         }
-        _settings.value = readSettings()
-        return previousDisplayName
     }
 
     fun toggleCategoryHidden(key: String, type: TransactionType) {
-        val hiddenKey = if (type == TransactionType.INCOME) KEY_HIDDEN_INCOME_CATS else KEY_HIDDEN_EXPENSE_CATS
-        val set = readStringList(hiddenKey).toMutableSet()
-        if (set.contains(key)) {
-            set.remove(key)
-        } else {
-            // Keep at least one visible category
-            val activeCount = _settings.value.getActiveCategories(type).size
-            if (activeCount <= 1) return
-            set.add(key)
+        synchronized(stateLock) {
+            val current = getSettingsBlocking()
+            val hiddenKey = if (type == TransactionType.INCOME) KEY_HIDDEN_INCOME_CATS else KEY_HIDDEN_EXPENSE_CATS
+            val set = readStringList(hiddenKey).toMutableSet()
+            if (set.contains(key)) {
+                set.remove(key)
+            } else {
+                // Keep at least one visible category
+                val activeCount = current.getActiveCategories(type).size
+                if (activeCount <= 1) return
+                set.add(key)
+            }
+            writeStringList(hiddenKey, set.toList())
+            hasLoadedInitial = true
+            _settings.value = readSettings()
         }
-        writeStringList(hiddenKey, set.toList())
-        _settings.value = readSettings()
     }
 
-    fun deleteCustomCategory(name: String, type: TransactionType) {
+    fun deleteCustomCategory(name: String, type: TransactionType) = mutatePrefs {
         val listKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
         val hiddenKey = if (type == TransactionType.INCOME) KEY_HIDDEN_INCOME_CATS else KEY_HIDDEN_EXPENSE_CATS
         writeStringList(listKey, readStringList(listKey).filterNot { it == name })
         writeStringList(hiddenKey, readStringList(hiddenKey).filterNot { it == name })
-        _settings.value = readSettings()
     }
 
     fun toBackupJson(): JSONObject {
-        val s = _settings.value
+        val s = getSettingsBlocking()
         return JSONObject().apply {
             put("defaultAccountId", s.defaultAccountId ?: -1L)
             put("hideBalances", s.hideBalances)
@@ -284,7 +331,7 @@ class PaisaPreferencesManager private constructor(context: Context) {
         }
     }
 
-    fun restoreFromBackupJson(json: JSONObject) {
+    fun restoreFromBackupJson(json: JSONObject) = mutatePrefs {
         val editor = prefs.edit()
         if (json.has("defaultAccountId")) editor.putLong(KEY_DEFAULT_ACCOUNT_ID, json.optLong("defaultAccountId", -1L))
         if (json.has("hideBalances")) editor.putBoolean(KEY_HIDE_BALANCES, json.optBoolean("hideBalances", false))
@@ -306,7 +353,6 @@ class PaisaPreferencesManager private constructor(context: Context) {
         json.optJSONArray("hiddenIncomeCategories")?.let { writeStringList(KEY_HIDDEN_INCOME_CATS, jsonArrayToList(it)) }
         json.optJSONObject("renamedExpenseCategories")?.let { writeStringMap(KEY_RENAMED_EXPENSE_CATS, jsonObjectToMap(it)) }
         json.optJSONObject("renamedIncomeCategories")?.let { writeStringMap(KEY_RENAMED_INCOME_CATS, jsonObjectToMap(it)) }
-        _settings.value = readSettings()
     }
 
     private fun readStringList(key: String): List<String> {

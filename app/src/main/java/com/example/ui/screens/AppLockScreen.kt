@@ -61,6 +61,7 @@ import com.example.R
 import com.example.security.AppLockConfig
 import com.example.security.AppLockManager
 import com.example.security.PinVerifyResult
+import com.example.util.rememberSampledDrawableBitmap
 import com.example.ui.components.FrostedGlassButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -196,14 +197,27 @@ fun AppLockScreen(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.paisa_app_icon_1795088252077),
-                        contentDescription = "Paisa",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scale(1.38f)
+                    val lockBrandBitmap = rememberSampledDrawableBitmap(
+                        resId = R.drawable.paisa_app_icon_1795088252077,
+                        targetSizeDp = 88.dp
                     )
+                    if (lockBrandBitmap != null) {
+                        Image(
+                            bitmap = lockBrandBitmap,
+                            contentDescription = "Paisa",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scale(1.38f)
+                        )
+                    } else {
+                        Text(
+                            text = "₹",
+                            color = skyAccent,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 26.sp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
