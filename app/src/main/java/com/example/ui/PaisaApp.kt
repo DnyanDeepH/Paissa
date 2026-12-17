@@ -3,8 +3,6 @@ package com.example.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,9 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,16 +45,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -73,7 +66,6 @@ import com.example.security.AppLockConfig
 import com.example.security.AppLockManager
 import com.example.ui.components.CollapsingFrostedTopBar
 import com.example.ui.components.FrostedGlassButton
-import com.example.ui.components.FrostedGlassFab
 import com.example.ui.components.LiquidGlassUndoToast
 import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.components.PaisaBottomNav
@@ -140,7 +132,7 @@ fun PaisaApp(
         }
     }
 
-    // Scroll-aware header collapse & auto-hiding FAB tracker:
+    // Scroll-aware header collapse & auto-hiding navigation bar tracker:
     // Keeps per-pixel scroll deltas in plain fields (zero Compose state writes per frame)
     // and only toggles two booleans when thresholds are actually crossed.
     val scrollTracker = remember { PaisaScrollTracker() }
@@ -179,21 +171,16 @@ fun PaisaApp(
             bottomBar = {
                 PaisaBottomNav(
                     selectedTab = uiState.currentTab,
-                    onTabSelected = { viewModel.setTab(it) }
+                    onTabSelected = { viewModel.setTab(it) },
+                    onAddActionClick = {
+                        if (uiState.currentTab == PaisaTab.PEOPLE) {
+                            viewModel.openAddNewPersonDialog()
+                        } else {
+                            viewModel.openAddTransactionSheet()
+                        }
+                    },
+                    isVisibleProvider = { scrollTracker.isBottomBarVisible }
                 )
-            },
-            floatingActionButton = {
-                if (uiState.currentTab == PaisaTab.ACCOUNTS && uiState.showSettingsScreen) {
-                    // Keep Settings uncluttered without floating overlay button
-                } else {
-                    ScrollAwareAutoHidingFab(
-                        isPeopleTab = uiState.currentTab == PaisaTab.PEOPLE,
-                        isFabVisibleProvider = { scrollTracker.isFabVisible },
-                        hasUndoBanner = uiState.undoBanner != null,
-                        onAddPersonClick = { viewModel.openAddNewPersonDialog() },
-                        onAddTransactionClick = { viewModel.openAddTransactionSheet() }
-                    )
-                }
             }
         ) { innerPadding ->
             CompositionLocalProvider(
@@ -266,6 +253,15 @@ fun PaisaApp(
                                 onSettleAllForPerson = { viewModel.settleAllForPerson(it) },
                                 onDeletePerson = { viewModel.deletePerson(it) },
                                 onToggleSettled = { viewModel.toggleTransactionSettled(it) },
+                                onEditTransaction = { tx ->
+                                    val targetPerson = tx.personName?.takeIf { it.isNotBlank() }
+                                        ?: uiState.selectedPersonForRecord.orEmpty()
+                                    viewModel.openAddMoneyToPerson(
+                                        personName = targetPerson,
+                                        editingTransaction = tx
+                                    )
+                                },
+                                onDuplicateTransaction = { viewModel.duplicateTransaction(it) },
                                 onDeleteTransaction = { viewModel.deleteTransactionWithUndo(it) },
                                 onExportPersonPdf = { viewModel.openExportPdfDialog(it) }
                             )
@@ -385,19 +381,24 @@ fun PaisaApp(
         }
 
         if (uiState.personForAddingMoney != null) {
+            val editingPersonTx = uiState.editingPersonTransaction
             AddMoneyToPersonDialog(
                 personName = uiState.personForAddingMoney!!,
                 accounts = uiState.accounts.map { it.account },
                 initialIsYouGot = uiState.isPersonMoneyGotMode,
+                editingTransaction = editingPersonTx,
                 currencySymbol = uiState.currencySymbol,
                 onDismiss = { viewModel.closeAddMoneyToPerson() },
-                onConfirm = { amount, accountId, note, isYouGot ->
+                onConfirm = { amount, accountId, note, isYouGot, timestamp ->
                     viewModel.giveMoneyToPerson(
                         personName = uiState.personForAddingMoney!!,
                         amount = amount,
                         accountId = accountId,
                         note = note,
-                        isYouGot = isYouGot
+                        isYouGot = isYouGot,
+                        timestamp = timestamp,
+                        editingId = editingPersonTx?.id ?: 0L,
+                        isSettled = editingPersonTx?.isSettled ?: false
                     )
                 }
             )
@@ -408,13 +409,14 @@ fun PaisaApp(
                 accounts = uiState.accounts.map { it.account },
                 currencySymbol = uiState.currencySymbol,
                 onDismiss = { viewModel.closeAddNewPersonDialog() },
-                onConfirm = { name, amount, accountId, note, isYouGot ->
+                onConfirm = { name, amount, accountId, note, isYouGot, timestamp ->
                     viewModel.giveMoneyToPerson(
                         personName = name,
                         amount = amount,
                         accountId = accountId,
                         note = note,
-                        isYouGot = isYouGot
+                        isYouGot = isYouGot,
+                        timestamp = timestamp
                     )
                 }
             )
@@ -558,33 +560,20 @@ fun PaisaApp(
     }
 }
 
-private val TopFrostVeilBrush = Brush.verticalGradient(
-    colors = listOf(
-        Color(0xFF0B0F17).copy(alpha = 0.72f),
-        Color(0xFF0B0F17).copy(alpha = 0.24f),
-        Color.Transparent
-    )
-)
-
-/**
- * Zero-allocation NestedScrollConnection that tracks scroll offset and direction in plain
- * non-state fields and only mutates two Compose booleans when thresholds are actually crossed,
- * completely eliminating per-frame root recompositions during scrolling.
- */
 private class PaisaScrollTracker : NestedScrollConnection {
     private var scrollOffsetPx: Float = 0f
     private var directionalDeltaPx: Float = 0f
 
     var isHeaderCollapsed by mutableStateOf(false)
         private set
-    var isFabVisible by mutableStateOf(true)
+    var isBottomBarVisible by mutableStateOf(true)
         private set
 
     fun reset() {
         scrollOffsetPx = 0f
         directionalDeltaPx = 0f
         if (isHeaderCollapsed) isHeaderCollapsed = false
-        if (!isFabVisible) isFabVisible = true
+        if (!isBottomBarVisible) isBottomBarVisible = true
     }
 
     override fun onPostScroll(
@@ -600,18 +589,18 @@ private class PaisaScrollTracker : NestedScrollConnection {
                 isHeaderCollapsed = nextCollapsed
             }
             if (scrollOffsetPx <= 24f) {
-                if (!isFabVisible) isFabVisible = true
+                if (!isBottomBarVisible) isBottomBarVisible = true
                 directionalDeltaPx = 0f
             } else {
                 if ((dy < 0f && directionalDeltaPx > 0f) || (dy > 0f && directionalDeltaPx < 0f)) {
                     directionalDeltaPx = 0f
                 }
                 directionalDeltaPx += dy
-                if (directionalDeltaPx < -28f && scrollOffsetPx > 64f) {
-                    if (isFabVisible) isFabVisible = false
+                if (directionalDeltaPx < -44f && scrollOffsetPx > 72f) {
+                    if (isBottomBarVisible) isBottomBarVisible = false
                     directionalDeltaPx = 0f
-                } else if (directionalDeltaPx > 16f) {
-                    if (!isFabVisible) isFabVisible = true
+                } else if (directionalDeltaPx > 32f) {
+                    if (!isBottomBarVisible) isBottomBarVisible = true
                     directionalDeltaPx = 0f
                 }
             }
@@ -619,7 +608,7 @@ private class PaisaScrollTracker : NestedScrollConnection {
             scrollOffsetPx = 0f
             directionalDeltaPx = 0f
             if (isHeaderCollapsed) isHeaderCollapsed = false
-            if (!isFabVisible) isFabVisible = true
+            if (!isBottomBarVisible) isBottomBarVisible = true
         }
         return Offset.Zero
     }
@@ -642,67 +631,4 @@ private fun ScrollAwareTopBar(
         onToggleHideBalances = onToggleHideBalances,
         onExportPdfClick = onExportPdfClick
     )
-}
-
-@Composable
-private fun ScrollAwareAutoHidingFab(
-    isPeopleTab: Boolean,
-    isFabVisibleProvider: () -> Boolean,
-    hasUndoBanner: Boolean,
-    onAddPersonClick: () -> Unit,
-    onAddTransactionClick: () -> Unit
-) {
-    val showFabNow = isFabVisibleProvider() && !hasUndoBanner
-    val fabScaleState = animateFloatAsState(
-        targetValue = if (showFabNow) 1f else 0.56f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 430f),
-        label = "auto_hide_fab_scale"
-    )
-    val fabAlphaState = animateFloatAsState(
-        targetValue = if (showFabNow) 1f else 0f,
-        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-        label = "auto_hide_fab_alpha"
-    )
-    val fabTuckPx = with(LocalDensity.current) { 26.dp.toPx() }
-    val fabTranslationYState = animateFloatAsState(
-        targetValue = if (showFabNow) 0f else fabTuckPx,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "auto_hide_fab_y"
-    )
-
-    Box(
-        modifier = Modifier.graphicsLayer {
-            val s = fabScaleState.value
-            scaleX = s
-            scaleY = s
-            alpha = fabAlphaState.value
-            translationY = fabTranslationYState.value
-        }
-    ) {
-        if (isPeopleTab) {
-            FrostedGlassFab(
-                onClick = { if (showFabNow) onAddPersonClick() },
-                modifier = Modifier.testTag("add_person_fab")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PersonAdd,
-                    contentDescription = "Add Person",
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-        } else {
-            FrostedGlassFab(
-                onClick = { if (showFabNow) onAddTransactionClick() },
-                modifier = Modifier.testTag("add_transaction_fab")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Add Transaction",
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
-    }
 }

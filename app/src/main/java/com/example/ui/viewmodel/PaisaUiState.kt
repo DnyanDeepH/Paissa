@@ -121,6 +121,7 @@ data class PaisaUiState(
     val selectedPersonForRecord: String? = null,
     val personForAddingMoney: String? = null,
     val isPersonMoneyGotMode: Boolean = false,
+    val editingPersonTransaction: TransactionEntity? = null,
     val showAddNewPersonDialog: Boolean = false,
     val showExportPdfDialog: Boolean = false,
     val personForExportPdf: String? = null,

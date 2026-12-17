@@ -1,16 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,8 +42,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Dashboard
@@ -51,13 +57,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,9 +74,16 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale as drawScale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,15 +100,22 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.viewmodel.PaisaTab
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 private data class NavItem(
     val tab: PaisaTab,
@@ -109,10 +132,272 @@ private fun applyRubberBand(value: Float, minVal: Float, maxVal: Float): Float {
     }
 }
 
+private const val CENTER_SLOT_WEIGHT = 1.24f
+private const val TOTAL_SLOT_WEIGHT = 4f + CENTER_SLOT_WEIGHT
+
+/**
+ * Open path tracing only the curved U-shaped cradle rim (plus short wing lead-ins)
+ * used to animate a smooth traveling light pulse beneath the centered '+' button.
+ */
+private fun buildCradleRimCurvePath(
+    width: Float,
+    height: Float,
+    cradleRadiusPx: Float,
+    shoulderRadiusPx: Float,
+    cradleCenterYPx: Float,
+    wingLeadPx: Float,
+    insetPx: Float = 0f
+): Path {
+    val w = (width - insetPx * 2f).coerceAtLeast(2f)
+    val h = (height - insetPx * 2f).coerceAtLeast(2f)
+    val cornerR = (h / 2f).coerceAtLeast(1f)
+    val cx = insetPx + w / 2f
+
+    val effectiveCradleR = (cradleRadiusPx + insetPx).coerceAtLeast(4f)
+    val effectiveShoulderR = (shoulderRadiusPx - insetPx).coerceAtLeast(4f)
+    val effectiveCenterY = insetPx + cradleCenterYPx
+
+    val sumR = effectiveCradleR + effectiveShoulderR
+    val dy = effectiveShoulderR - cradleCenterYPx
+    val dx = sqrt((sumR * sumR - dy * dy).coerceAtLeast(1f))
+
+    val leftShoulderCenterX = cx - dx
+    val rightShoulderCenterX = cx + dx
+    val shoulderCenterY = insetPx + effectiveShoulderR
+
+    return Path().apply {
+        if (leftShoulderCenterX <= insetPx + cornerR + 2f || width <= height) {
+            moveTo(insetPx + cornerR, insetPx)
+            lineTo(width - insetPx - cornerR, insetPx)
+            return@apply
+        }
+
+        val startX = (leftShoulderCenterX - wingLeadPx).coerceAtLeast(insetPx + cornerR)
+        val endX = (rightShoulderCenterX + wingLeadPx).coerceAtMost(width - insetPx - cornerR)
+
+        moveTo(startX, insetPx)
+        lineTo(leftShoulderCenterX, insetPx)
+
+        val leftEndAngleDeg = Math.toDegrees(
+            atan2((effectiveCenterY - shoulderCenterY).toDouble(), dx.toDouble())
+        ).toFloat()
+        val leftSweepDeg = leftEndAngleDeg - (-90f)
+        arcTo(
+            rect = Rect(
+                left = leftShoulderCenterX - effectiveShoulderR,
+                top = insetPx,
+                right = leftShoulderCenterX + effectiveShoulderR,
+                bottom = insetPx + effectiveShoulderR * 2f
+            ),
+            startAngleDegrees = -90f,
+            sweepAngleDegrees = leftSweepDeg,
+            forceMoveTo = false
+        )
+
+        val cradleStartDeg = Math.toDegrees(
+            atan2((shoulderCenterY - effectiveCenterY).toDouble(), (-dx).toDouble())
+        ).toFloat()
+        val cradleEndDeg = Math.toDegrees(
+            atan2((shoulderCenterY - effectiveCenterY).toDouble(), dx.toDouble())
+        ).toFloat()
+        val cradleSweepDeg = -(cradleStartDeg - cradleEndDeg)
+        arcTo(
+            rect = Rect(
+                left = cx - effectiveCradleR,
+                top = effectiveCenterY - effectiveCradleR,
+                right = cx + effectiveCradleR,
+                bottom = effectiveCenterY + effectiveCradleR
+            ),
+            startAngleDegrees = cradleStartDeg,
+            sweepAngleDegrees = cradleSweepDeg,
+            forceMoveTo = false
+        )
+
+        val rightStartDeg = Math.toDegrees(
+            atan2((effectiveCenterY - shoulderCenterY).toDouble(), (-dx).toDouble())
+        ).toFloat()
+        val rightSweepDeg = 270f - rightStartDeg
+        arcTo(
+            rect = Rect(
+                left = rightShoulderCenterX - effectiveShoulderR,
+                top = insetPx,
+                right = rightShoulderCenterX + effectiveShoulderR,
+                bottom = insetPx + effectiveShoulderR * 2f
+            ),
+            startAngleDegrees = rightStartDeg,
+            sweepAngleDegrees = rightSweepDeg,
+            forceMoveTo = false
+        )
+
+        lineTo(endX, insetPx)
+    }
+}
+
+/**
+ * Builds a G1 tangent-continuous capsule path with a smooth curved U-shaped top cradle
+ * centered horizontally to nestle the floating circular '+' / Add Person button.
+ */
+private fun buildCradledNavTrackPath(
+    width: Float,
+    height: Float,
+    cradleRadiusPx: Float,
+    shoulderRadiusPx: Float,
+    cradleCenterYPx: Float,
+    insetPx: Float = 0f
+): Path {
+    val w = (width - insetPx * 2f).coerceAtLeast(2f)
+    val h = (height - insetPx * 2f).coerceAtLeast(2f)
+    val cornerR = (h / 2f).coerceAtLeast(1f)
+    val cx = insetPx + w / 2f
+
+    val effectiveCradleR = (cradleRadiusPx + insetPx).coerceAtLeast(4f)
+    val effectiveShoulderR = (shoulderRadiusPx - insetPx).coerceAtLeast(4f)
+    val effectiveCenterY = insetPx + cradleCenterYPx
+
+    val sumR = effectiveCradleR + effectiveShoulderR
+    val dy = effectiveShoulderR - cradleCenterYPx
+    val dx = sqrt((sumR * sumR - dy * dy).coerceAtLeast(1f))
+
+    val leftShoulderCenterX = cx - dx
+    val rightShoulderCenterX = cx + dx
+    val shoulderCenterY = insetPx + effectiveShoulderR
+
+    return Path().apply {
+        if (leftShoulderCenterX <= insetPx + cornerR + 2f || width <= height) {
+            // Fallback capsule path for ultra-narrow preview containers
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = insetPx,
+                    top = insetPx,
+                    right = width - insetPx,
+                    bottom = height - insetPx,
+                    cornerRadius = CornerRadius(cornerR, cornerR)
+                )
+            )
+            return@apply
+        }
+
+        // Start on flat top edge after left pill semicircle
+        moveTo(insetPx + cornerR, insetPx)
+        lineTo(leftShoulderCenterX, insetPx)
+
+        // Left rounded shoulder fillet curving smoothly into the cradle arc
+        val leftEndAngleDeg = Math.toDegrees(
+            atan2((effectiveCenterY - shoulderCenterY).toDouble(), dx.toDouble())
+        ).toFloat()
+        val leftSweepDeg = leftEndAngleDeg - (-90f)
+        arcTo(
+            rect = Rect(
+                left = leftShoulderCenterX - effectiveShoulderR,
+                top = insetPx,
+                right = leftShoulderCenterX + effectiveShoulderR,
+                bottom = insetPx + effectiveShoulderR * 2f
+            ),
+            startAngleDegrees = -90f,
+            sweepAngleDegrees = leftSweepDeg,
+            forceMoveTo = false
+        )
+
+        // Smooth U-shaped center cradle arc dipping beneath the floating circle
+        val cradleStartDeg = Math.toDegrees(
+            atan2((shoulderCenterY - effectiveCenterY).toDouble(), (-dx).toDouble())
+        ).toFloat()
+        val cradleEndDeg = Math.toDegrees(
+            atan2((shoulderCenterY - effectiveCenterY).toDouble(), dx.toDouble())
+        ).toFloat()
+        val cradleSweepDeg = -(cradleStartDeg - cradleEndDeg)
+        arcTo(
+            rect = Rect(
+                left = cx - effectiveCradleR,
+                top = effectiveCenterY - effectiveCradleR,
+                right = cx + effectiveCradleR,
+                bottom = effectiveCenterY + effectiveCradleR
+            ),
+            startAngleDegrees = cradleStartDeg,
+            sweepAngleDegrees = cradleSweepDeg,
+            forceMoveTo = false
+        )
+
+        // Right rounded shoulder fillet curving smoothly back onto the flat top edge
+        val rightStartDeg = Math.toDegrees(
+            atan2((effectiveCenterY - shoulderCenterY).toDouble(), (-dx).toDouble())
+        ).toFloat()
+        val rightSweepDeg = 270f - rightStartDeg
+        arcTo(
+            rect = Rect(
+                left = rightShoulderCenterX - effectiveShoulderR,
+                top = insetPx,
+                right = rightShoulderCenterX + effectiveShoulderR,
+                bottom = insetPx + effectiveShoulderR * 2f
+            ),
+            startAngleDegrees = rightStartDeg,
+            sweepAngleDegrees = rightSweepDeg,
+            forceMoveTo = false
+        )
+
+        lineTo(width - insetPx - cornerR, insetPx)
+
+        // Right capsule semicircle
+        arcTo(
+            rect = Rect(
+                left = width - insetPx - h,
+                top = insetPx,
+                right = width - insetPx,
+                bottom = height - insetPx
+            ),
+            startAngleDegrees = -90f,
+            sweepAngleDegrees = 180f,
+            forceMoveTo = false
+        )
+
+        lineTo(insetPx + cornerR, height - insetPx)
+
+        // Left capsule semicircle
+        arcTo(
+            rect = Rect(
+                left = insetPx,
+                top = insetPx,
+                right = insetPx + h,
+                bottom = height - insetPx
+            ),
+            startAngleDegrees = 90f,
+            sweepAngleDegrees = 180f,
+            forceMoveTo = false
+        )
+
+        close()
+    }
+}
+
+private class CradledNavTrackShape(
+    private val cradleRadius: Dp,
+    private val shoulderRadius: Dp,
+    private val cradleCenterYOffset: Dp
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val path = with(density) {
+            buildCradledNavTrackPath(
+                width = size.width,
+                height = size.height,
+                cradleRadiusPx = cradleRadius.toPx(),
+                shoulderRadiusPx = shoulderRadius.toPx(),
+                cradleCenterYPx = cradleCenterYOffset.toPx()
+            )
+        }
+        return Outline.Generic(path)
+    }
+}
+
 @Composable
 fun PaisaBottomNav(
     selectedTab: PaisaTab,
     onTabSelected: (PaisaTab) -> Unit,
+    onAddActionClick: () -> Unit = {},
+    isVisibleProvider: () -> Boolean = { true },
     modifier: Modifier = Modifier
 ) {
     val items = remember {
@@ -157,45 +442,77 @@ fun PaisaBottomNav(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
-    // Dual-spring coupled edges create natural liquid stretch & morphing on taps and smooth scrubbing
-    val leftEdge = remember { Animatable(selectedIndex.toFloat()) }
-    val rightEdge = remember { Animatable(selectedIndex.toFloat()) }
+    // Smooth auto-hide animation applied to the full nav bar + center circle:
+    // A single near-critically-damped spring drives translation, subtle depth scale, and soft alpha melt
+    // in complete lockstep so scroll hide/reveal feels fluid with zero bounce or mid-air cutoffs.
+    val isBarVisible = isVisibleProvider()
+    val barVisibilityState = animateFloatAsState(
+        targetValue = if (isBarVisible) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.98f,
+            stiffness = if (isBarVisible) 245f else 190f
+        ),
+        label = "auto_hide_nav_visibility"
+    )
+    val barTuckPx = with(density) { 120.dp.toPx() }
+
+    // Unified continuous pill position [0..3]: drives smooth same-wing glide AND live Glow Transfer
+    // cross-fade + curved rim pulse without recompositions or shader rebuilds.
+    val pillPos = remember { Animatable(selectedIndex.toFloat()) }
+    var liveDragPos by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    var liveDragStretch by remember { mutableFloatStateOf(0f) }
+    var isFirstSelectionEffect by remember { mutableStateOf(true) }
 
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
     val currentHaptic by rememberUpdatedState(haptic)
+    val currentIsVisible by rememberUpdatedState(isBarVisible)
+
+    LaunchedEffect(isDragging) {
+        if (!isDragging) return@LaunchedEffect
+        while (true) {
+            withFrameNanos {
+                val s = liveDragStretch
+                liveDragStretch = if (abs(s) < 0.004f) 0f else s * 0.82f
+            }
+        }
+    }
 
     LaunchedEffect(selectedIndex) {
+        if (isFirstSelectionEffect) {
+            isFirstSelectionEffect = false
+            return@LaunchedEffect
+        }
         if (isDragging) return@LaunchedEffect
 
         val target = selectedIndex.toFloat()
-        val movingRight = selectedIndex >= previousIndex
+        val prevIdx = previousIndex
+        val crossesCenter = (prevIdx <= 1 && selectedIndex >= 2) || (prevIdx >= 2 && selectedIndex <= 1)
         previousIndex = selectedIndex
         dragHoveredIndex = selectedIndex
 
-        val leadSpec = spring<Float>(
-            dampingRatio = 0.72f,
-            stiffness = 430f
-        )
-        val trailSpec = spring<Float>(
-            dampingRatio = 0.78f,
-            stiffness = 240f
-        )
-
-        if (movingRight) {
-            launch { rightEdge.animateTo(target, animationSpec = leadSpec) }
-            launch { leftEdge.animateTo(target, animationSpec = trailSpec) }
+        val spec = if (crossesCenter) {
+            val span = abs(selectedIndex - prevIdx)
+            val duration = when (span) {
+                1 -> 340
+                2 -> 400
+                else -> 450
+            }
+            tween<Float>(durationMillis = duration, easing = FastOutSlowInEasing)
         } else {
-            launch { leftEdge.animateTo(target, animationSpec = leadSpec) }
-            launch { rightEdge.animateTo(target, animationSpec = trailSpec) }
+            spring<Float>(
+                dampingRatio = 0.74f,
+                stiffness = 380f
+            )
         }
+        pillPos.animateTo(target, animationSpec = spec)
     }
 
     // Live active tab index responds immediately while sliding the glass pill across the track
     val activeVisualIndex = if (isDragging) dragHoveredIndex else selectedIndex
 
-    // Subtle Apple Liquid Glass swell / lift when holding or sliding the pill
-    val liftAmount by animateFloatAsState(
+    // Subtle Apple Liquid Glass swell / lift when holding or sliding the pill (kept as State so read only in graphicsLayer)
+    val liftAmountState: State<Float> = animateFloatAsState(
         targetValue = if (isDragging || isHoldingLens) 1f else 0f,
         animationSpec = spring(
             dampingRatio = 0.68f,
@@ -205,9 +522,20 @@ fun PaisaBottomNav(
     )
 
     val backgroundColor = MaterialTheme.colorScheme.background
+    val fabSize = 60.dp
     val trackHeight = 58.dp
-    val totalBarHeight = 62.dp
-    val trackShape = CircleShape
+    val totalBarHeight = 80.dp // 60.dp circle at top rises 22.dp above the 58.dp cradled track
+    val cradleRadius = 35.5.dp // 30.dp circle radius + 5.5.dp clean cradle gap
+    val shoulderRadius = 9.5.dp
+    val cradleCenterYOffset = 8.dp // 30.dp circle radius - 22.dp protrusion above track top
+
+    val cradledTrackShape = remember {
+        CradledNavTrackShape(
+            cradleRadius = cradleRadius,
+            shoulderRadius = shoulderRadius,
+            cradleCenterYOffset = cradleCenterYOffset
+        )
+    }
 
     Box(
         modifier = modifier
@@ -216,14 +544,17 @@ fun PaisaBottomNav(
                 val vignetteBrush = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        backgroundColor.copy(alpha = 0.26f),
+                        backgroundColor.copy(alpha = 0.24f),
                         backgroundColor.copy(alpha = 0.56f)
                     ),
-                    startY = 0f,
+                    startY = size.height * 0.20f,
                     endY = size.height
                 )
                 onDrawBehind {
-                    drawRect(brush = vignetteBrush)
+                    val v = barVisibilityState.value.coerceIn(0f, 1f)
+                    if (v > 0.002f) {
+                        drawRect(brush = vignetteBrush, alpha = v)
+                    }
                 }
             }
             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -235,53 +566,85 @@ fun PaisaBottomNav(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
-                .height(totalBarHeight),
-            contentAlignment = Alignment.Center
+                .height(totalBarHeight)
+                .graphicsLayer {
+                    val v = barVisibilityState.value.coerceIn(0f, 1f)
+                    val hideT = 1f - v
+                    val fadeU = ((v - 0.04f) / 0.96f).coerceIn(0f, 1f)
+                    val s = 1f - 0.06f * hideT
+                    transformOrigin = TransformOrigin(0.5f, 0.9f)
+                    scaleX = s
+                    scaleY = s
+                    translationY = hideT * barTuckPx
+                    alpha = fadeU * (2f - fadeU)
+                }
         ) {
             val containerWidth = maxWidth
             val horizontalTrackPadding = 5.dp
             val slotsWidth = (containerWidth - horizontalTrackPadding * 2).coerceAtLeast(1.dp)
-            val slotWidth = slotsWidth / items.size
+            val unitWidth = slotsWidth / TOTAL_SLOT_WEIGHT
 
             val paddingPx by rememberUpdatedState(with(density) { horizontalTrackPadding.toPx() })
-            val slotWidthPx by rememberUpdatedState(with(density) { slotWidth.toPx().coerceAtLeast(1f) })
+            val unitWidthPx by rememberUpdatedState(with(density) { unitWidth.toPx().coerceAtLeast(1f) })
             val dragThresholdPx by rememberUpdatedState(with(density) { 5.dp.toPx() })
 
+            // 1. Cradled Frosted Obsidian Track + Gliding Liquid Glass Lens + 4 Tab Items
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .height(trackHeight)
+                    .align(Alignment.BottomCenter)
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = cradledTrackShape,
+                        ambientColor = Color.Black.copy(alpha = 0.65f),
+                        spotColor = Color.Black.copy(alpha = 0.78f)
+                    )
+                    .clip(cradledTrackShape)
                     .pointerInput(items.size) {
                         val lastTabIndex = items.lastIndex
 
-                        fun xToContinuousIndex(x: Float): Float {
-                            val raw = ((x - paddingPx) / slotWidthPx) - 0.5f
-                            return applyRubberBand(raw, 0f, lastTabIndex.toFloat())
+                        fun xToContinuousTabIndex(x: Float): Float {
+                            val rawUnit = ((x - paddingPx) / unitWidthPx) - 0.5f
+                            val rightWingStart = 1f + (1f + CENTER_SLOT_WEIGHT)
+                            val rawTab = when {
+                                rawUnit <= 1f -> rawUnit
+                                rawUnit >= rightWingStart -> rawUnit - CENTER_SLOT_WEIGHT
+                                else -> 1f + (rawUnit - 1f) / (1f + CENTER_SLOT_WEIGHT)
+                            }
+                            return applyRubberBand(rawTab, 0f, lastTabIndex.toFloat())
                         }
 
-                        fun xToDiscreteIndex(x: Float): Int {
-                            return (((x - paddingPx) / slotWidthPx).toInt()).coerceIn(0, lastTabIndex)
+                        fun xToTabIndexOrNull(x: Float): Int? {
+                            val unitPos = ((x - paddingPx) / unitWidthPx).coerceIn(0f, TOTAL_SLOT_WEIGHT)
+                            return when {
+                                unitPos < 1f -> 0
+                                unitPos < 2f -> 1
+                                unitPos < 2f + CENTER_SLOT_WEIGHT -> null // Center cradle slot
+                                unitPos < 3f + CENTER_SLOT_WEIGHT -> 2
+                                else -> 3
+                            }
                         }
 
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            val downIndex = xToDiscreteIndex(down.position.x)
-                            pressedTabIndex = downIndex
+                            if (!currentIsVisible) return@awaitEachGesture
+
+                            val downTabIndex = xToTabIndexOrNull(down.position.x) ?: return@awaitEachGesture
+                            pressedTabIndex = downTabIndex
 
                             var didDrag = false
                             var lastX = down.position.x
-                            var smoothedVel = 0f
                             var hovered = currentSelectedIndex
 
                             // If pressing & holding on the active pill, gently lift it after 110ms
                             val holdJob: Job = coroutineScope.launch {
                                 delay(110L)
-                                if (!didDrag && downIndex == currentSelectedIndex) {
+                                if (!didDrag && downTabIndex == currentSelectedIndex) {
                                     isHoldingLens = true
                                     currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
-
-                            var snapJob: Job? = null
 
                             try {
                                 while (true) {
@@ -291,7 +654,6 @@ fun PaisaBottomNav(
                                         ?: break
 
                                     if (!change.pressed) {
-                                        // Finger lifted
                                         if (didDrag) {
                                             change.consume()
                                         }
@@ -305,13 +667,13 @@ fun PaisaBottomNav(
                                     if (!didDrag && (abs(totalDx) > dragThresholdPx || isHoldingLens)) {
                                         if (abs(totalDx) > dragThresholdPx) {
                                             didDrag = true
+                                            liveDragPos = xToContinuousTabIndex(change.position.x)
+                                            liveDragStretch = 0f
                                             isDragging = true
                                             isHoldingLens = true
                                             holdJob.cancel()
                                             pressedTabIndex = -1
-                                            hovered = xToContinuousIndex(change.position.x)
-                                                .roundToInt()
-                                                .coerceIn(0, lastTabIndex)
+                                            hovered = liveDragPos.roundToInt().coerceIn(0, lastTabIndex)
                                             dragHoveredIndex = hovered
                                         }
                                     }
@@ -319,33 +681,11 @@ fun PaisaBottomNav(
                                     if (didDrag) {
                                         change.consume()
 
-                                        val targetFloat = xToContinuousIndex(change.position.x)
-                                        val deltaSlots = stepDx / slotWidthPx
-                                        smoothedVel = smoothedVel * 0.62f + deltaSlots * 1.85f
-                                        val stretch = smoothedVel.coerceIn(-0.46f, 0.46f)
-
-                                        val targetLeft: Float
-                                        val targetRight: Float
-                                        if (stretch >= 0f) {
-                                            targetRight = targetFloat + stretch * 0.34f
-                                            targetLeft = targetFloat - stretch * 0.66f
-                                        } else {
-                                            targetLeft = targetFloat + stretch * 0.34f
-                                            targetRight = targetFloat - stretch * 0.66f
-                                        }
-
-                                        snapJob?.cancel()
-                                        snapJob = coroutineScope.launch {
-                                            leftEdge.snapTo(targetLeft)
-                                            rightEdge.snapTo(targetRight)
-                                            delay(50L)
-                                            val relaxSpec = spring<Float>(
-                                                dampingRatio = 0.76f,
-                                                stiffness = 340f
-                                            )
-                                            launch { leftEdge.animateTo(targetFloat, relaxSpec) }
-                                            launch { rightEdge.animateTo(targetFloat, relaxSpec) }
-                                        }
+                                        val targetFloat = xToContinuousTabIndex(change.position.x)
+                                        val deltaSlots = stepDx / unitWidthPx
+                                        liveDragStretch = (liveDragStretch * 0.55f + deltaSlots * 1.45f)
+                                            .coerceIn(-0.45f, 0.45f)
+                                        liveDragPos = targetFloat
 
                                         val newHovered = targetFloat.roundToInt().coerceIn(0, lastTabIndex)
                                         if (newHovered != hovered) {
@@ -357,85 +697,135 @@ fun PaisaBottomNav(
                                 }
                             } finally {
                                 holdJob.cancel()
-                                snapJob?.cancel()
                                 pressedTabIndex = -1
 
                                 if (didDrag) {
                                     val finalIndex = hovered.coerceIn(0, lastTabIndex)
                                     previousIndex = finalIndex
-                                    isDragging = false
-                                    isHoldingLens = false
+                                    val releasePos = liveDragPos
 
-                                    // Settle smoothly onto the target slot with natural spring physics
-                                    coroutineScope.launch {
-                                        val settleSpec = spring<Float>(
-                                            dampingRatio = 0.68f,
-                                            stiffness = 380f
-                                        )
-                                        launch { leftEdge.animateTo(finalIndex.toFloat(), settleSpec) }
-                                        launch { rightEdge.animateTo(finalIndex.toFloat(), settleSpec) }
+                                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        pillPos.snapTo(releasePos)
+                                        isDragging = false
+                                        isHoldingLens = false
+                                        liveDragStretch = 0f
+                                        val crosses = (releasePos <= 1f && finalIndex >= 2) ||
+                                            (releasePos >= 2f && finalIndex <= 1)
+                                        val settleSpec = if (crosses) {
+                                            tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
+                                        } else {
+                                            spring<Float>(dampingRatio = 0.72f, stiffness = 380f)
+                                        }
+                                        pillPos.animateTo(finalIndex.toFloat(), settleSpec)
                                     }
 
-                                    if (finalIndex != currentSelectedIndex) {
-                                        currentOnTabSelected(items[finalIndex].tab)
-                                    }
+                                    currentOnTabSelected(items[finalIndex].tab)
                                 } else {
                                     isHoldingLens = false
-                                    // Regular tap
-                                    if (downIndex != currentSelectedIndex) {
+                                    if (downTabIndex != currentSelectedIndex) {
                                         currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        currentOnTabSelected(items[downIndex].tab)
                                     }
+                                    currentOnTabSelected(items[downTabIndex].tab)
                                 }
                             }
                         }
                     },
                 contentAlignment = Alignment.Center
             ) {
-                // 1. Translucent Frosted Obsidian Pill Track
-                LiquidGlassTrack(
-                    shape = trackShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(trackHeight)
-                        .align(Alignment.Center)
+                // 1a. Translucent Frosted Obsidian Track surface
+                LiquidGlassTrackSurface(
+                    modifier = Modifier.fillMaxSize()
                 )
 
-                // 2. Single Shared Animated Apple-style Liquid Glass Optical Lens Indicator
-                // Keeps the exact same compact size at rest and while dragging, with smooth spring glide and glass sheen.
-                val minEdge = minOf(leftEdge.value, rightEdge.value)
-                val maxEdge = maxOf(leftEdge.value, rightEdge.value)
-                val stretchFactor = abs(rightEdge.value - leftEdge.value).coerceIn(0f, 1.8f)
-
-                val horizontalInset = 2.5.dp
-                val rawLeft = horizontalTrackPadding + slotWidth * minEdge + horizontalInset
-                val rawRight = horizontalTrackPadding + slotWidth * (maxEdge + 1f) - horizontalInset
-                val minLensWidth = (slotWidth - horizontalInset * 2).coerceAtLeast(52.dp)
-                val clampedLeft = rawLeft.coerceIn(
-                    horizontalTrackPadding + horizontalInset,
-                    (containerWidth - horizontalTrackPadding - horizontalInset - minLensWidth).coerceAtLeast(0.dp)
-                )
-                val clampedRight = rawRight.coerceIn(
-                    clampedLeft + minLensWidth,
-                    (containerWidth - horizontalTrackPadding - horizontalInset).coerceAtLeast(clampedLeft + minLensWidth)
-                )
-                val lensWidth = (clampedRight - clampedLeft).coerceAtLeast(minLensWidth)
-
+                // 1b. Zero-recomposition GPU-driven Soft Cross-Fading Liquid Glass Optical Lens Indicators
+                // Both wing lenses stay composed with fixed shader caches; position, stretch, lift,
+                // and cross-fade run purely inside graphicsLayer for locked 60/120fps gliding.
+                val horizontalInset = 3.dp
+                val lensWidth = (unitWidth - horizontalInset * 2).coerceAtLeast(48.dp)
                 val lensHeight = 48.dp
                 val lensCornerRadius = 24.dp
 
+                val insetPx = with(density) { horizontalInset.toPx() }
+                val minXPx = paddingPx + insetPx
+                val maxXPx = with(density) {
+                    (containerWidth - horizontalTrackPadding - horizontalInset - lensWidth)
+                        .toPx()
+                        .coerceAtLeast(minXPx)
+                }
+
+                // Left Wing Pill (Overview / Analytics)
                 LiquidGlassLens(
                     width = lensWidth,
                     height = lensHeight,
                     cornerRadius = lensCornerRadius,
-                    stretchFactor = stretchFactor,
-                    liftAmount = liftAmount,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .offset(x = clampedLeft)
+                        .graphicsLayer {
+                            val pos = if (isDragging) liveDragPos else pillPos.value
+                            val stretch = if (isDragging) {
+                                liveDragStretch
+                            } else {
+                                (pillPos.velocity * 0.035f).coerceIn(-0.18f, 0.18f)
+                            }
+                            val crossT = (pos - 1f).coerceIn(0f, 1f)
+                            val fadeOutU = (crossT / 0.72f).coerceIn(0f, 1f)
+                            val leftAlpha = 1f - fadeOutU * fadeOutU * (3f - 2f * fadeOutU)
+
+                            val leftTabX = pos.coerceAtMost(1.10f)
+                            val targetX = (paddingPx + unitWidthPx * leftTabX + insetPx).coerceIn(minXPx, maxXPx)
+                            val lift = if (pos < 1.5f) liftAmountState.value else 0f
+                            val baseScale = (0.90f + 0.10f * leftAlpha) * (1f + 0.03f * lift)
+
+                            translationX = targetX
+                            scaleX = baseScale * (1f + (abs(stretch) * 0.24f).coerceAtMost(0.14f))
+                            scaleY = baseScale
+                            alpha = leftAlpha
+                        }
                 )
 
-                // 3. Tab Items sitting seamlessly inside the shared interactive glass stage
+                // Right Wing Pill (People / Accounts)
+                LiquidGlassLens(
+                    width = lensWidth,
+                    height = lensHeight,
+                    cornerRadius = lensCornerRadius,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .graphicsLayer {
+                            val pos = if (isDragging) liveDragPos else pillPos.value
+                            val stretch = if (isDragging) {
+                                liveDragStretch
+                            } else {
+                                (pillPos.velocity * 0.035f).coerceIn(-0.18f, 0.18f)
+                            }
+                            val crossT = (pos - 1f).coerceIn(0f, 1f)
+                            val fadeInU = ((crossT - 0.28f) / 0.72f).coerceIn(0f, 1f)
+                            val rightAlpha = fadeInU * fadeInU * (3f - 2f * fadeInU)
+
+                            val rightTabX = pos.coerceAtLeast(1.90f) + CENTER_SLOT_WEIGHT
+                            val targetX = (paddingPx + unitWidthPx * rightTabX + insetPx).coerceIn(minXPx, maxXPx)
+                            val lift = if (pos >= 1.5f) liftAmountState.value else 0f
+                            val baseScale = (0.90f + 0.10f * rightAlpha) * (1f + 0.03f * lift)
+
+                            translationX = targetX
+                            scaleX = baseScale * (1f + (abs(stretch) * 0.24f).coerceAtMost(0.14f))
+                            scaleY = baseScale
+                            alpha = rightAlpha
+                        }
+                )
+
+                // 1c. Crisp continuous glass rim highlight + live gliding light pulse along the curved cradle rim
+                CradledTrackRimOverlay(
+                    cradleRadius = cradleRadius,
+                    shoulderRadius = shoulderRadius,
+                    cradleCenterYOffset = cradleCenterYOffset,
+                    pulseProgressProvider = {
+                        val pos = if (isDragging) liveDragPos else pillPos.value
+                        if (pos > 1.005f && pos < 1.995f) pos - 1f else 0f
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // 1d. Tab Items (2 on left, center slot reserved for cradled circle, 2 on right)
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -443,7 +833,8 @@ fun PaisaBottomNav(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items.forEachIndexed { index, item ->
+                    @Composable
+                    fun NavTabSlot(index: Int, item: NavItem) {
                         val isSelected = activeVisualIndex == index
                         val isPressed = pressedTabIndex == index && !isDragging
 
@@ -494,7 +885,9 @@ fun PaisaBottomNav(
                                     role = Role.Tab
                                     selected = selectedTab == item.tab
                                     onClick(label = item.label) {
-                                        onTabSelected(item.tab)
+                                        if (currentIsVisible) {
+                                            onTabSelected(item.tab)
+                                        }
                                         true
                                     }
                                 }
@@ -576,6 +969,50 @@ fun PaisaBottomNav(
                             }
                         }
                     }
+
+                    NavTabSlot(index = 0, item = items[0])
+                    NavTabSlot(index = 1, item = items[1])
+                    Spacer(modifier = Modifier.weight(CENTER_SLOT_WEIGHT))
+                    NavTabSlot(index = 2, item = items[2])
+                    NavTabSlot(index = 3, item = items[3])
+                }
+            }
+
+            // 2. Floating Center Circular Liquid Glass Action Button ('+' or Add Person on People tab)
+            // Nestled inside the smooth curved U-cradle with its exact 60.dp circle structure and larger icon size.
+            val isPeopleTab = selectedTab == PaisaTab.PEOPLE
+            FrostedGlassFab(
+                onClick = onAddActionClick,
+                enabled = isBarVisible,
+                size = fabSize,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .testTag(if (isPeopleTab) "add_person_fab" else "add_transaction_fab")
+            ) {
+                AnimatedContent(
+                    targetState = isPeopleTab,
+                    transitionSpec = {
+                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(170))) togetherWith
+                            (fadeOut(tween(110)) + scaleOut(targetScale = 0.82f, animationSpec = tween(110)))
+                    },
+                    label = "center_nav_action_icon"
+                ) { showAddPerson ->
+                    if (showAddPerson) {
+                        Icon(
+                            imageVector = Icons.Default.PersonAdd,
+                            contentDescription = "Add Person",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Transaction",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
             }
         }
@@ -592,28 +1029,19 @@ private val NavTrackBaseBrush = Brush.verticalGradient(
 
 private val NavTrackRimBrush = Brush.verticalGradient(
     colors = listOf(
-        Color.White.copy(alpha = 0.26f),
-        Color.White.copy(alpha = 0.10f),
-        Color.White.copy(alpha = 0.16f)
+        Color.White.copy(alpha = 0.28f),
+        Color.White.copy(alpha = 0.11f),
+        Color.White.copy(alpha = 0.18f)
     )
 )
 
 @Composable
-private fun LiquidGlassTrack(
-    shape: RoundedCornerShape,
+private fun LiquidGlassTrackSurface(
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .shadow(
-                elevation = 14.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.65f),
-                spotColor = Color.Black.copy(alpha = 0.78f)
-            )
-            .clip(shape)
-            .background(NavTrackBaseBrush, shape)
-            .border(BorderStroke(1.dp, NavTrackRimBrush), shape)
+            .background(NavTrackBaseBrush)
             .drawWithCache {
                 val diffusionBrush = Brush.verticalGradient(
                     colors = listOf(
@@ -640,39 +1068,149 @@ private fun LiquidGlassTrack(
 }
 
 @Composable
+private fun CradledTrackRimOverlay(
+    cradleRadius: Dp,
+    shoulderRadius: Dp,
+    cradleCenterYOffset: Dp,
+    pulseProgressProvider: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier.drawWithCache {
+            val strokePx = 1.dp.toPx()
+            val insetPx = strokePx * 0.5f
+            val cradleRPx = cradleRadius.toPx()
+            val shoulderRPx = shoulderRadius.toPx()
+            val cradleCenterYPx = cradleCenterYOffset.toPx()
+
+            val rimPath = buildCradledNavTrackPath(
+                width = size.width,
+                height = size.height,
+                cradleRadiusPx = cradleRPx,
+                shoulderRadiusPx = shoulderRPx,
+                cradleCenterYPx = cradleCenterYPx,
+                insetPx = insetPx
+            )
+            val cradleCurvePath = buildCradleRimCurvePath(
+                width = size.width,
+                height = size.height,
+                cradleRadiusPx = cradleRPx,
+                shoulderRadiusPx = shoulderRPx,
+                cradleCenterYPx = cradleCenterYPx,
+                wingLeadPx = 10.dp.toPx(),
+                insetPx = insetPx
+            )
+            val curveMeasure = PathMeasure().apply {
+                setPath(cradleCurvePath, forceClosed = false)
+            }
+            val curveLength = curveMeasure.length
+            val pulseSegmentPath = Path()
+
+            val rimStroke = Stroke(width = strokePx)
+            val pulseOuterStroke = Stroke(width = 4.2.dp.toPx(), cap = StrokeCap.Round)
+            val pulseCoreStroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+            val pulseHalfLen = (curveLength * 0.24f).coerceAtLeast(1f)
+            val bloomRadius = 18.dp.toPx()
+
+            onDrawBehind {
+                drawPath(
+                    path = rimPath,
+                    brush = NavTrackRimBrush,
+                    style = rimStroke
+                )
+
+                val pulseP = pulseProgressProvider()
+                if (curveLength > 4f && pulseP > 0.005f && pulseP < 0.995f) {
+                    val envelope = sin(pulseP * PI).toFloat().coerceIn(0f, 1f)
+                    val centerDist = (pulseP * curveLength).coerceIn(0f, curveLength)
+                    val segStart = (centerDist - pulseHalfLen).coerceIn(0f, curveLength)
+                    val segEnd = (centerDist + pulseHalfLen).coerceIn(0f, curveLength)
+
+                    if (segEnd - segStart > 1f) {
+                        val pulsePos = curveMeasure.getPosition(centerDist)
+                        pulseSegmentPath.reset()
+                        curveMeasure.getSegment(segStart, segEnd, pulseSegmentPath, true)
+
+                        val haloBrush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFC8E4FF).copy(alpha = 0.44f * envelope),
+                                Color.White.copy(alpha = 0.16f * envelope),
+                                Color.Transparent
+                            ),
+                            center = pulsePos,
+                            radius = pulseHalfLen
+                        )
+                        val coreBrush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.92f * envelope),
+                                Color(0xFFD8ECFF).copy(alpha = 0.42f * envelope),
+                                Color.Transparent
+                            ),
+                            center = pulsePos,
+                            radius = pulseHalfLen
+                        )
+                        val localBloomBrush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.22f * envelope),
+                                Color(0xFFC8E4FF).copy(alpha = 0.10f * envelope),
+                                Color.Transparent
+                            ),
+                            center = pulsePos,
+                            radius = bloomRadius
+                        )
+
+                        drawCircle(
+                            brush = localBloomBrush,
+                            radius = bloomRadius,
+                            center = pulsePos
+                        )
+                        drawPath(
+                            path = pulseSegmentPath,
+                            brush = haloBrush,
+                            style = pulseOuterStroke
+                        )
+                        drawPath(
+                            path = pulseSegmentPath,
+                            brush = coreBrush,
+                            style = pulseCoreStroke
+                        )
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
 private fun LiquidGlassLens(
     width: Dp,
     height: Dp,
     cornerRadius: Dp,
-    stretchFactor: Float,
-    liftAmount: Float,
     modifier: Modifier = Modifier
 ) {
     val lensShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val motionSheenBoost = (stretchFactor * 0.08f + liftAmount * 0.08f).coerceAtMost(0.16f)
 
     // Outer optical rim: luminous silver-white along top and bottom domes, delicate along flanks
-    val rimBrush = remember(motionSheenBoost, liftAmount) {
+    val rimBrush = remember {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = (0.78f + motionSheenBoost).coerceAtMost(0.95f)),
-                Color(0xFFD8ECFF).copy(alpha = 0.26f + liftAmount * 0.08f),
-                Color.White.copy(alpha = 0.20f + liftAmount * 0.06f),
-                Color(0xFFD0E6FF).copy(alpha = 0.30f + liftAmount * 0.08f),
-                Color.White.copy(alpha = (0.72f + motionSheenBoost).coerceAtMost(0.92f))
+                Color.White.copy(alpha = 0.84f),
+                Color(0xFFD8ECFF).copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.22f),
+                Color(0xFFD0E6FF).copy(alpha = 0.32f),
+                Color.White.copy(alpha = 0.78f)
             )
         )
     }
 
-    // Glossy translucent glass core matching the reference lens (more transparent so content softly shows through)
-    val coreAlphaOffset = liftAmount * 0.06f
-    val coreBrush = remember(coreAlphaOffset) {
+    // Glossy translucent glass core matching the reference lens (fixed cache: zero per-frame allocations)
+    val coreBrush = remember {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF1A212C).copy(alpha = (0.56f - coreAlphaOffset).coerceAtLeast(0.46f)),
-                Color(0xFF070A0F).copy(alpha = (0.64f - coreAlphaOffset).coerceAtLeast(0.54f)),
-                Color(0xFF05070B).copy(alpha = (0.68f - coreAlphaOffset).coerceAtLeast(0.58f)),
-                Color(0xFF161D28).copy(alpha = (0.58f - coreAlphaOffset).coerceAtLeast(0.48f))
+                Color(0xFF1A212C).copy(alpha = 0.54f),
+                Color(0xFF070A0F).copy(alpha = 0.62f),
+                Color(0xFF05070B).copy(alpha = 0.66f),
+                Color(0xFF161D28).copy(alpha = 0.56f)
             )
         )
     }
@@ -682,14 +1220,14 @@ private fun LiquidGlassLens(
             .width(width)
             .height(height)
             .shadow(
-                elevation = 6.dp + (12.dp * liftAmount),
+                elevation = 8.dp,
                 shape = lensShape,
                 ambientColor = Color.Black.copy(alpha = 0.60f),
                 spotColor = Color.Black.copy(alpha = 0.75f)
             )
             .clip(lensShape)
             .background(coreBrush, lensShape)
-            .border(BorderStroke(1.1.dp + (0.35.dp * liftAmount), rimBrush), lensShape)
+            .border(BorderStroke(1.15.dp, rimBrush), lensShape)
             .drawWithCache {
                 val w = size.width
                 val h = size.height
@@ -702,8 +1240,8 @@ private fun LiquidGlassLens(
 
                 val topDomeBrush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = (0.58f + motionSheenBoost).coerceAtMost(0.80f)),
-                        0.42f to Color(0xFFD6EAFF).copy(alpha = 0.24f + liftAmount * 0.05f),
+                        0.0f to Color.White.copy(alpha = 0.62f),
+                        0.42f to Color(0xFFD6EAFF).copy(alpha = 0.26f),
                         0.76f to Color(0xFFD6EAFF).copy(alpha = 0.06f),
                         1.0f to Color.Transparent
                     ),
@@ -712,8 +1250,8 @@ private fun LiquidGlassLens(
                 )
                 val bottomDomeBrush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = (0.52f + motionSheenBoost).coerceAtMost(0.74f)),
-                        0.42f to Color(0xFFC8E2FF).copy(alpha = 0.22f + liftAmount * 0.05f),
+                        0.0f to Color.White.copy(alpha = 0.56f),
+                        0.42f to Color(0xFFC8E2FF).copy(alpha = 0.24f),
                         0.76f to Color(0xFFC8E2FF).copy(alpha = 0.05f),
                         1.0f to Color.Transparent
                     ),
@@ -722,7 +1260,7 @@ private fun LiquidGlassLens(
                 )
                 val leftEdgeBrush = Brush.horizontalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.14f + motionSheenBoost * 0.4f),
+                        Color.White.copy(alpha = 0.16f),
                         Color.Transparent
                     ),
                     startX = 0f,
@@ -731,7 +1269,7 @@ private fun LiquidGlassLens(
                 val rightEdgeBrush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = 0.14f + motionSheenBoost * 0.4f)
+                        Color.White.copy(alpha = 0.16f)
                     ),
                     startX = w * 0.82f,
                     endX = w
@@ -747,7 +1285,7 @@ private fun LiquidGlassLens(
                 )
                 val topCrescentBrush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = (0.42f + liftAmount * 0.12f).coerceAtMost(0.60f)),
+                        Color.White.copy(alpha = 0.46f),
                         Color.White.copy(alpha = 0.09f),
                         Color.Transparent
                     ),
@@ -758,7 +1296,7 @@ private fun LiquidGlassLens(
                     colors = listOf(
                         Color.Transparent,
                         Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = (0.34f + liftAmount * 0.10f).coerceAtMost(0.50f))
+                        Color.White.copy(alpha = 0.36f)
                     ),
                     startY = h * 0.81f,
                     endY = h

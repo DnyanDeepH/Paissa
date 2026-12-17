@@ -119,8 +119,11 @@ fun AddTransactionSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
 
+    val isEditingLent = remember(editingTransaction) {
+        editingTransaction != null && TransactionType.fromString(editingTransaction.type) == TransactionType.LENT
+    }
     val selectableTypes = remember {
-        listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.LENT)
+        listOf(TransactionType.EXPENSE, TransactionType.INCOME)
     }
 
     var selectedType by remember {
@@ -362,45 +365,41 @@ fun AddTransactionSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Sliding Apple-style Liquid Glass 3-Tab Switcher (Expense / Income / Gave)
-            val modeSegments = remember {
-                listOf(
-                    LiquidGlassSegmentItem(
-                        label = "Expense",
-                        tintColor = Color(0xFFFF3D57),
-                        icon = Icons.Default.Check,
-                        testTag = "type_seg_expense"
-                    ),
-                    LiquidGlassSegmentItem(
-                        label = "Income",
-                        tintColor = Color(0xFF00C853),
-                        icon = Icons.Default.Check,
-                        testTag = "type_seg_income"
-                    ),
-                    LiquidGlassSegmentItem(
-                        label = "Gave",
-                        tintColor = Color(0xFF38BDF8),
-                        icon = Icons.Default.Check,
-                        testTag = "type_seg_lent"
+            if (!isEditingLent) {
+                // Sliding Apple-style Liquid Glass 2-Tab Switcher (Expense / Income)
+                val modeSegments = remember {
+                    listOf(
+                        LiquidGlassSegmentItem(
+                            label = "Expense",
+                            tintColor = Color(0xFFFF3D57),
+                            icon = Icons.Default.Check,
+                            testTag = "type_seg_expense"
+                        ),
+                        LiquidGlassSegmentItem(
+                            label = "Income",
+                            tintColor = Color(0xFF00C853),
+                            icon = Icons.Default.Check,
+                            testTag = "type_seg_income"
+                        )
                     )
+                }
+                val selectedTypeIdx = selectableTypes.indexOf(selectedType).coerceAtLeast(0)
+                LiquidGlassSegmentedControl(
+                    items = modeSegments,
+                    selectedIndex = selectedTypeIdx,
+                    onSelect = { idx ->
+                        val type = selectableTypes[idx]
+                        selectedType = type
+                        val cats = if (type == TransactionType.INCOME) incomeCategories
+                        else expenseCategories
+                        selectedCategory = cats.firstOrNull()?.name ?: "Other"
+                    },
+                    height = 46.dp,
+                    cornerRadius = 16.dp
                 )
-            }
-            val selectedTypeIdx = selectableTypes.indexOf(selectedType).coerceAtLeast(0)
-            LiquidGlassSegmentedControl(
-                items = modeSegments,
-                selectedIndex = selectedTypeIdx,
-                onSelect = { idx ->
-                    val type = selectableTypes[idx]
-                    selectedType = type
-                    val cats = if (type == TransactionType.INCOME) incomeCategories
-                    else expenseCategories
-                    selectedCategory = cats.firstOrNull()?.name ?: "Other"
-                },
-                height = 46.dp,
-                cornerRadius = 16.dp
-            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             // Directly Typeable Amount Window with Inline Quick Calculator support
             OutlinedTextField(
@@ -538,10 +537,10 @@ fun AddTransactionSheet(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 AnimatedContent(
-                    targetState = Triple(hasMathExpression, evaluatedAmount, rawAmountText.isEmpty()),
+                    targetState = hasMathExpression to evaluatedAmount,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "math_preview_state"
-                ) { (isExpr, result, isEmpty) ->
+                ) { (isExpr, result) ->
                     when {
                         isExpr && result != null -> {
                             val isPositive = result > 0.0
@@ -590,24 +589,7 @@ fun AddTransactionSheet(
                                 maxLines = 1
                             )
                         }
-                        isEmpty -> {
-                            Text(
-                                text = "Math: 450+120",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF64748B),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        else -> {
-                            Text(
-                                text = "Tap + − × ÷",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF64748B),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        else -> Unit
                     }
                 }
             }
@@ -687,7 +669,7 @@ fun AddTransactionSheet(
                     value = personNameText,
                     onValueChange = { personNameText = it },
                     label = { Text("Who did you give money to?") },
-                    placeholder = { Text("e.g. Ramesh, Priya, Amit") },
+                    placeholder = { Text("e.g. Deep") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Person,
@@ -857,8 +839,12 @@ fun AddTransactionSheet(
                             null,
                             finalAmount,
                             selectedType,
-                            if (selectedType == TransactionType.LENT) "Gave to Person"
-                            else selectedCategory,
+                            if (selectedType == TransactionType.LENT) {
+                                editingTransaction?.category?.takeIf {
+                                    it.equals("Got from Person", ignoreCase = true) ||
+                                        it.equals("Gave to Person", ignoreCase = true)
+                                } ?: "Gave to Person"
+                            } else selectedCategory,
                             noteText.trim(),
                             timestamp,
                             if (selectedType == TransactionType.LENT) personNameText.trim() else null,

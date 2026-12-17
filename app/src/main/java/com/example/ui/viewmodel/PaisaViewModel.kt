@@ -65,6 +65,7 @@ class PaisaViewModel(
     private val _selectedPersonForRecord = MutableStateFlow<String?>(null)
     private val _personForAddingMoney = MutableStateFlow<String?>(null)
     private val _isPersonMoneyGotMode = MutableStateFlow(false)
+    private val _editingPersonTransaction = MutableStateFlow<TransactionEntity?>(null)
     private val _showAddNewPersonDialog = MutableStateFlow(false)
     private val _showExportPdfDialog = MutableStateFlow(false)
     private val _personForExportPdf = MutableStateFlow<String?>(null)
@@ -111,7 +112,8 @@ class PaisaViewModel(
         _personForExportPdf,
         _showSettingsScreen,
         _selectedTypeFilter,
-        _undoBanner
+        _undoBanner,
+        _editingPersonTransaction
     ) { params ->
         val bundle = params[0] as CoreLedgerBundle
         val accounts = bundle.accounts
@@ -138,6 +140,7 @@ class PaisaViewModel(
         val showSettings = params[17] as Boolean
         val typeFilter = params[18] as OverviewTypeFilter
         val undoBanner = params[19] as UndoBannerState?
+        val editingPersonTx = params[20] as TransactionEntity?
 
         val year = cal.get(Calendar.YEAR)
         val month = cal.get(Calendar.MONTH) + 1
@@ -401,6 +404,7 @@ class PaisaViewModel(
             selectedPersonForRecord = selectedPersonRecord,
             personForAddingMoney = personAddingMoney,
             isPersonMoneyGotMode = isGotMode,
+            editingPersonTransaction = editingPersonTx,
             showAddNewPersonDialog = showNewPerson,
             showExportPdfDialog = showExportDialog,
             personForExportPdf = exportPerson,
@@ -521,13 +525,19 @@ class PaisaViewModel(
         _selectedPersonForRecord.value = null
     }
 
-    fun openAddMoneyToPerson(personName: String, isYouGot: Boolean = false) {
-        _isPersonMoneyGotMode.value = isYouGot
+    fun openAddMoneyToPerson(
+        personName: String,
+        isYouGot: Boolean = false,
+        editingTransaction: TransactionEntity? = null
+    ) {
+        _editingPersonTransaction.value = editingTransaction
+        _isPersonMoneyGotMode.value = editingTransaction?.category?.equals("Got from Person", ignoreCase = true) ?: isYouGot
         _personForAddingMoney.value = personName
     }
 
     fun closeAddMoneyToPerson() {
         _personForAddingMoney.value = null
+        _editingPersonTransaction.value = null
     }
 
     fun openAddNewPersonDialog() {
@@ -768,20 +778,28 @@ class PaisaViewModel(
         amount: Double,
         accountId: Long,
         note: String,
-        isYouGot: Boolean = false
+        isYouGot: Boolean = false,
+        timestamp: Long = System.currentTimeMillis(),
+        editingId: Long = 0L,
+        isSettled: Boolean = false
     ) {
         viewModelScope.launch {
             val tx = TransactionEntity(
+                id = editingId,
                 accountId = accountId,
                 amount = amount,
                 type = TransactionType.LENT.name,
                 category = if (isYouGot) "Got from Person" else "Gave to Person",
                 note = note.trim(),
-                timestamp = System.currentTimeMillis(),
+                timestamp = timestamp,
                 personName = personName.trim(),
-                isSettled = false
+                isSettled = isSettled
             )
-            repository.insertTransaction(tx)
+            if (editingId == 0L) {
+                repository.insertTransaction(tx)
+            } else {
+                repository.updateTransaction(tx)
+            }
             closeAddMoneyToPerson()
             closeAddNewPersonDialog()
             notifyWidgets()

@@ -464,7 +464,7 @@ private fun QuickLogOverlayContent(
                     OutlinedTextField(
                         value = personNameText,
                         onValueChange = { if (it.length <= 50) personNameText = it },
-                        placeholder = { Text("Enter name (e.g., Rahul)", color = Color(0xFF64748B), fontSize = 13.sp) },
+                        placeholder = { Text("e.g. Deep", color = Color(0xFF64748B), fontSize = 13.sp) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Person,

@@ -70,6 +70,7 @@ import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.components.LocalTopBarInsetPadding
+import com.example.ui.components.SwipeableTransactionContainer
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
 import com.example.ui.viewmodel.PersonWithDebts
@@ -106,6 +107,8 @@ fun PeopleScreen(
     onSettleAllForPerson: (String) -> Unit,
     onDeletePerson: (String) -> Unit,
     onToggleSettled: (TransactionEntity) -> Unit,
+    onEditTransaction: (TransactionEntity) -> Unit,
+    onDuplicateTransaction: (TransactionEntity) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
     onExportPersonPdf: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -283,6 +286,8 @@ fun PeopleScreen(
             onSettleAll = { onSettleAllForPerson(selectedPerson.personName) },
             onExportPdf = { onExportPersonPdf(selectedPerson.personName) },
             onRequestDeletePerson = { personPendingDelete = selectedPerson.personName },
+            onEditTransaction = onEditTransaction,
+            onDuplicateTransaction = onDuplicateTransaction,
             onDeleteTransaction = onDeleteTransaction,
             modifier = modifier
         )
@@ -890,6 +895,8 @@ private fun PersonRecordDetailPage(
     onSettleAll: () -> Unit,
     onExportPdf: () -> Unit,
     onRequestDeletePerson: () -> Unit,
+    onEditTransaction: (TransactionEntity) -> Unit,
+    onDuplicateTransaction: (TransactionEntity) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -917,6 +924,7 @@ private fun PersonRecordDetailPage(
     }
 
     val topBarInset = LocalTopBarInsetPadding.current
+    var expandedActionTxId by remember(person.personName) { mutableStateOf<Long?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -1238,95 +1246,98 @@ private fun PersonRecordDetailPage(
                 "${if (isGotEntry) "+" else "-"}$currencySymbol${FormatCache.formatCurrency(tx.amount)}"
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateItem(
-                        fadeInSpec = PeopleItemFadeInSpec,
-                        fadeOutSpec = PeopleItemFadeOutSpec,
-                        placementSpec = PeopleItemPlacementSpec
-                    )
-                    .clip(PersonRecordCardShape)
-                    .background(cardBg, PersonRecordCardShape)
-                    .border(PersonCardBorder, PersonRecordCardShape)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .testTag("person_record_item_${tx.id}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            SwipeableTransactionContainer(
+                isQuickActionsOpen = expandedActionTxId == tx.id,
+                onToggleQuickActions = { open ->
+                    expandedActionTxId = if (open) tx.id else null
+                },
+                onSwipeDelete = {
+                    if (expandedActionTxId == tx.id) expandedActionTxId = null
+                    onDeleteTransaction(tx)
+                },
+                onEditClick = { onEditTransaction(tx) },
+                onDuplicateClick = { onDuplicateTransaction(tx) },
+                modifier = Modifier.animateItem(
+                    fadeInSpec = PeopleItemFadeInSpec,
+                    fadeOutSpec = PeopleItemFadeOutSpec,
+                    placementSpec = PeopleItemPlacementSpec
+                )
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(PersonRecordIconShape)
-                        .background(entryAccent.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .clip(PersonRecordCardShape)
+                        .background(cardBg, PersonRecordCardShape)
+                        .border(PersonCardBorder, PersonRecordCardShape)
+                        .clickable {
+                            expandedActionTxId = null
+                            onEditTransaction(tx)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("person_record_item_${tx.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = if (isGotEntry) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                        contentDescription = entryLabel,
-                        tint = entryHighlight,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .clip(PersonBadgeShape)
-                            .background(entryAccent.copy(alpha = 0.16f))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .size(40.dp)
+                            .clip(PersonRecordIconShape)
+                            .background(entryAccent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = entryLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = entryHighlight
+                        Icon(
+                            imageVector = if (isGotEntry) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                            contentDescription = entryLabel,
+                            tint = entryHighlight,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    if (tx.note.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(PersonBadgeShape)
+                                .background(entryAccent.copy(alpha = 0.16f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = entryLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = entryHighlight
+                            )
+                        }
+
+                        if (tx.note.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = tx.note,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = tx.note,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            text = "$accountName • $dateStr",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = mutedText
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "$accountName • $dateStr",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = mutedText
-                    )
-                }
+                    Spacer(modifier = Modifier.width(8.dp))
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = formattedAmount,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = entryHighlight
                     )
-
-                    IconButton(
-                        onClick = { onDeleteTransaction(tx) },
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Delete entry",
-                            tint = mutedText.copy(alpha = 0.7f),
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
                 }
             }
         }

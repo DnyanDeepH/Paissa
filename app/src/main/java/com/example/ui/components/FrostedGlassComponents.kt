@@ -65,6 +65,7 @@ private val FabCoreBrush = Brush.verticalGradient(
 fun FrostedGlassFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = Color.White,
     size: Dp = 60.dp,
@@ -73,7 +74,8 @@ fun FrostedGlassFab(
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressedState by interactionSource.collectIsPressedAsState()
+    val isPressed = enabled && pressedState
 
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1f,
@@ -229,13 +231,19 @@ fun FrostedGlassFab(
                     )
                 }
             }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
+            .then(
+                if (enabled) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        }
+                    )
+                } else {
+                    Modifier
                 }
             )
     ) {

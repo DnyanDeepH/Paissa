@@ -22,8 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,7 +54,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.AccountEntity
+import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -60,7 +67,7 @@ fun AddNewPersonDialog(
     accounts: List<AccountEntity>,
     currencySymbol: String = "₹",
     onDismiss: () -> Unit,
-    onConfirm: (personName: String, amount: Double, accountId: Long, note: String, isYouGot: Boolean) -> Unit
+    onConfirm: (personName: String, amount: Double, accountId: Long, note: String, isYouGot: Boolean, timestamp: Long) -> Unit
 ) {
     var nameText by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
@@ -68,6 +75,11 @@ fun AddNewPersonDialog(
     var isYouGot by remember { mutableStateOf(false) }
     var selectedAccountId by remember {
         mutableLongStateOf(accounts.firstOrNull()?.id ?: 0L)
+    }
+    var timestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePickerDialog by remember { mutableStateOf(false) }
+    val formattedEntryDate = remember(timestamp) {
+        SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(timestamp))
     }
 
     val quickAmounts = listOf(
@@ -191,7 +203,7 @@ fun AddNewPersonDialog(
                         value = nameText,
                         onValueChange = { nameText = it },
                         label = { Text("Person's Name") },
-                        placeholder = { Text("e.g. Ramesh, Priya, Rohit") },
+                        placeholder = { Text("e.g. Deep") },
                         shape = RoundedCornerShape(14.dp),
                         colors = textFieldColors,
                         modifier = Modifier
@@ -322,6 +334,65 @@ fun AddNewPersonDialog(
                         }
                     }
 
+                    // Entry Date Selector (Opens Floating Calendar Window)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cardBg,
+                        border = BorderStroke(1.dp, subtleBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { showDatePickerDialog = true }
+                            .testTag("new_person_date_picker_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = "Record Date",
+                                    tint = activeHighlight,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Date",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                    Text(
+                                        text = formattedEntryDate,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Change",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = activeHighlight
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Choose Date",
+                                    tint = activeHighlight,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
                     // Account Selector Pills
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -416,7 +487,7 @@ fun AddNewPersonDialog(
                     FrostedGlassButton(
                         onClick = {
                             if (isValid) {
-                                onConfirm(nameText.trim(), amount, selectedAccountId, noteText.trim(), isYouGot)
+                                onConfirm(nameText.trim(), amount, selectedAccountId, noteText.trim(), isYouGot, timestamp)
                             }
                         },
                         enabled = isValid,
@@ -438,5 +509,25 @@ fun AddNewPersonDialog(
                 }
             }
         }
+    }
+
+    if (showDatePickerDialog) {
+        FloatingCalendarDialog(
+            initialTimeMillis = timestamp,
+            isSpecificDaySelected = true,
+            showFullMonthOption = false,
+            onDismiss = { showDatePickerDialog = false },
+            onDateSelected = { year, monthZeroBased, dayOfMonth, _ ->
+                val cal = Calendar.getInstance().apply {
+                    timeInMillis = timestamp
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, monthZeroBased)
+                    val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
+                    set(Calendar.DAY_OF_MONTH, dayOfMonth.coerceIn(1, maxDay))
+                }
+                timestamp = cal.timeInMillis
+                showDatePickerDialog = false
+            }
+        )
     }
 }

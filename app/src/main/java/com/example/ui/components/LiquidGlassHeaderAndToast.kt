@@ -602,7 +602,7 @@ fun LiquidGlassUndoToast(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 92.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 100.dp)
     ) {
         val currentBanner = banner ?: return@AnimatedVisibility
         val accentColor = when (currentBanner.actionType) {
