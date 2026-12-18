@@ -113,9 +113,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 private data class NavItem(
     val tab: PaisaTab,
@@ -456,11 +458,14 @@ fun PaisaBottomNav(
     )
     val barTuckPx = with(density) { 120.dp.toPx() }
 
-    // Unified continuous pill position [0..3]: drives smooth same-wing glide AND live Glow Transfer
+    // Unified continuous pill position [0..3]: drives smooth fluid gliding AND live Glow Transfer
     // cross-fade + curved rim pulse without recompositions or shader rebuilds.
     val pillPos = remember { Animatable(selectedIndex.toFloat()) }
+    // Subtle droplet rebound impulse (positive = wider/flatter, negative = narrower/plumper on settle)
+    val liquidRebound = remember { Animatable(0f) }
     var liveDragPos by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     var liveDragStretch by remember { mutableFloatStateOf(0f) }
+    var dragVelocitySlotsPerSec by remember { mutableFloatStateOf(0f) }
     var isFirstSelectionEffect by remember { mutableStateOf(true) }
 
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
@@ -468,12 +473,23 @@ fun PaisaBottomNav(
     val currentHaptic by rememberUpdatedState(haptic)
     val currentIsVisible by rememberUpdatedState(isBarVisible)
 
+    // Frame-rate-independent liquid relaxation while holding still mid-drag (identical on 60/90/120Hz)
     LaunchedEffect(isDragging) {
         if (!isDragging) return@LaunchedEffect
+        var lastFrameNanos = 0L
         while (true) {
-            withFrameNanos {
-                val s = liveDragStretch
-                liveDragStretch = if (abs(s) < 0.004f) 0f else s * 0.82f
+            withFrameNanos { frameNanos ->
+                val dtSec = if (lastFrameNanos == 0L) {
+                    0.016f
+                } else {
+                    ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastFrameNanos = frameNanos
+                val decay = exp(-dtSec * 14f)
+                val v = dragVelocitySlotsPerSec * decay
+                dragVelocitySlotsPerSec = if (abs(v) < 0.02f) 0f else v
+                val s = liveDragStretch * decay
+                liveDragStretch = if (abs(s) < 0.001f) 0f else s
             }
         }
     }
@@ -491,32 +507,57 @@ fun PaisaBottomNav(
         previousIndex = selectedIndex
         dragHoveredIndex = selectedIndex
 
-        val spec = if (crossesCenter) {
-            val span = abs(selectedIndex - prevIdx)
-            val duration = when (span) {
-                1 -> 340
-                2 -> 400
-                else -> 450
-            }
-            tween<Float>(durationMillis = duration, easing = FastOutSlowInEasing)
+        // Carry live momentum on rapid taps; trigger a subtle Apple liquid droplet settle
+        val launchVel = pillPos.velocity
+        val span = abs(target - pillPos.value)
+        val springSpec = if (crossesCenter) {
+            spring<Float>(
+                dampingRatio = 0.78f,
+                stiffness = when {
+                    span >= 2.2f -> 235f
+                    span >= 1.4f -> 260f
+                    else -> 285f
+                }
+            )
         } else {
             spring<Float>(
-                dampingRatio = 0.74f,
-                stiffness = 380f
+                dampingRatio = 0.71f,
+                stiffness = 315f
             )
         }
-        pillPos.animateTo(target, animationSpec = spec)
+
+        if (span > 0.08f) {
+            launch {
+                liquidRebound.animateTo(
+                    targetValue = -0.026f,
+                    animationSpec = tween(durationMillis = 55)
+                )
+                liquidRebound.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.56f,
+                        stiffness = 390f
+                    )
+                )
+            }
+        }
+
+        pillPos.animateTo(
+            targetValue = target,
+            animationSpec = springSpec,
+            initialVelocity = launchVel
+        )
     }
 
     // Live active tab index responds immediately while sliding the glass pill across the track
     val activeVisualIndex = if (isDragging) dragHoveredIndex else selectedIndex
 
-    // Subtle Apple Liquid Glass swell / lift when holding or sliding the pill (kept as State so read only in graphicsLayer)
+    // Plush Apple Liquid Glass swell / lift when holding or sliding the pill (read only in graphicsLayer)
     val liftAmountState: State<Float> = animateFloatAsState(
         targetValue = if (isDragging || isHoldingLens) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = 420f
+            dampingRatio = 0.62f,
+            stiffness = 340f
         ),
         label = "liquid_lens_lift"
     )
@@ -635,6 +676,7 @@ fun PaisaBottomNav(
 
                             var didDrag = false
                             var lastX = down.position.x
+                            var lastTimeMs = down.uptimeMillis
                             var hovered = currentSelectedIndex
 
                             // If pressing & holding on the active pill, gently lift it after 110ms
@@ -662,13 +704,17 @@ fun PaisaBottomNav(
 
                                     val totalDx = change.position.x - down.position.x
                                     val stepDx = change.position.x - lastX
+                                    val nowMs = change.uptimeMillis
+                                    val dtSec = ((nowMs - lastTimeMs).coerceIn(1L, 80L)) / 1000f
                                     lastX = change.position.x
+                                    lastTimeMs = nowMs
 
                                     if (!didDrag && (abs(totalDx) > dragThresholdPx || isHoldingLens)) {
                                         if (abs(totalDx) > dragThresholdPx) {
                                             didDrag = true
                                             liveDragPos = xToContinuousTabIndex(change.position.x)
                                             liveDragStretch = 0f
+                                            dragVelocitySlotsPerSec = 0f
                                             isDragging = true
                                             isHoldingLens = true
                                             holdJob.cancel()
@@ -682,9 +728,15 @@ fun PaisaBottomNav(
                                         change.consume()
 
                                         val targetFloat = xToContinuousTabIndex(change.position.x)
-                                        val deltaSlots = stepDx / unitWidthPx
-                                        liveDragStretch = (liveDragStretch * 0.55f + deltaSlots * 1.45f)
-                                            .coerceIn(-0.45f, 0.45f)
+                                        val instVel = (stepDx / unitWidthPx) / dtSec
+                                        val smoothAlpha = (1f - exp(-dtSec * 22f)).coerceIn(0.18f, 0.85f)
+                                        dragVelocitySlotsPerSec = (
+                                            dragVelocitySlotsPerSec * (1f - smoothAlpha) +
+                                                instVel * smoothAlpha
+                                            ).coerceIn(-16f, 16f)
+                                        val targetStretch = tanh(dragVelocitySlotsPerSec * 0.082f) * 0.21f
+                                        liveDragStretch = liveDragStretch * (1f - smoothAlpha) +
+                                            targetStretch * smoothAlpha
                                         liveDragPos = targetFloat
 
                                         val newHovered = targetFloat.roundToInt().coerceIn(0, lastTabIndex)
@@ -703,6 +755,8 @@ fun PaisaBottomNav(
                                     val finalIndex = hovered.coerceIn(0, lastTabIndex)
                                     previousIndex = finalIndex
                                     val releasePos = liveDragPos
+                                    val releaseVel = dragVelocitySlotsPerSec.coerceIn(-8f, 8f)
+                                    dragVelocitySlotsPerSec = 0f
 
                                     coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         pillPos.snapTo(releasePos)
@@ -712,16 +766,34 @@ fun PaisaBottomNav(
                                         val crosses = (releasePos <= 1f && finalIndex >= 2) ||
                                             (releasePos >= 2f && finalIndex <= 1)
                                         val settleSpec = if (crosses) {
-                                            tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
+                                            spring<Float>(dampingRatio = 0.78f, stiffness = 275f)
                                         } else {
-                                            spring<Float>(dampingRatio = 0.72f, stiffness = 380f)
+                                            spring<Float>(dampingRatio = 0.70f, stiffness = 325f)
                                         }
-                                        pillPos.animateTo(finalIndex.toFloat(), settleSpec)
+                                        launch {
+                                            liquidRebound.animateTo(
+                                                targetValue = 0.028f,
+                                                animationSpec = tween(durationMillis = 50)
+                                            )
+                                            liquidRebound.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.54f,
+                                                    stiffness = 380f
+                                                )
+                                            )
+                                        }
+                                        pillPos.animateTo(
+                                            targetValue = finalIndex.toFloat(),
+                                            animationSpec = settleSpec,
+                                            initialVelocity = releaseVel
+                                        )
                                     }
 
                                     currentOnTabSelected(items[finalIndex].tab)
                                 } else {
                                     isHoldingLens = false
+                                    dragVelocitySlotsPerSec = 0f
                                     if (downTabIndex != currentSelectedIndex) {
                                         currentHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
@@ -753,19 +825,29 @@ fun PaisaBottomNav(
                         .coerceAtLeast(minXPx)
                 }
 
+                val lastTabIdxFloat = items.lastIndex.toFloat()
+
                 // Left Wing Pill (Overview / Analytics)
                 LiquidGlassLens(
                     width = lensWidth,
                     height = lensHeight,
                     cornerRadius = lensCornerRadius,
+                    specularShiftProvider = {
+                        val deform = if (isDragging) {
+                            liveDragStretch
+                        } else {
+                            tanh(pillPos.velocity * 0.068f) * 0.21f
+                        }
+                        (deform / 0.21f).coerceIn(-1f, 1f)
+                    },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .graphicsLayer {
                             val pos = if (isDragging) liveDragPos else pillPos.value
-                            val stretch = if (isDragging) {
+                            val signedDeform = if (isDragging) {
                                 liveDragStretch
                             } else {
-                                (pillPos.velocity * 0.035f).coerceIn(-0.18f, 0.18f)
+                                tanh(pillPos.velocity * 0.068f) * 0.21f
                             }
                             val crossT = (pos - 1f).coerceIn(0f, 1f)
                             val fadeOutU = (crossT / 0.72f).coerceIn(0f, 1f)
@@ -774,11 +856,24 @@ fun PaisaBottomNav(
                             val leftTabX = pos.coerceAtMost(1.10f)
                             val targetX = (paddingPx + unitWidthPx * leftTabX + insetPx).coerceIn(minXPx, maxXPx)
                             val lift = if (pos < 1.5f) liftAmountState.value else 0f
-                            val baseScale = (0.90f + 0.10f * leftAlpha) * (1f + 0.03f * lift)
+                            val baseScale = (0.91f + 0.09f * leftAlpha) * (1f + 0.065f * lift)
 
+                            // Elastic wall rubber-band elongation when pulling left past Overview
+                            val leftEdgePull = (-pos).coerceIn(0f, 0.14f)
+                            val rebound = liquidRebound.value * leftAlpha
+                            val velocityStretch = (abs(signedDeform) * 0.85f + leftEdgePull * 0.72f)
+                                .coerceIn(0f, 0.20f)
+                            val rawScaleX = (1f + velocityStretch + rebound).coerceAtLeast(0.88f)
+                            // Volume-preserving liquid squash: widens horizontally, thins subtly vertically
+                            val rawScaleY = (1f / sqrt(rawScaleX)).coerceIn(0.88f, 1.08f)
+
+                            val dragPivotX = (0.5f + tanh(signedDeform * 3.0f) * 0.14f).coerceIn(0.32f, 0.68f)
+                            val edgeBlend = (leftEdgePull / 0.05f).coerceIn(0f, 1f)
+                            val pivotX = dragPivotX * (1f - edgeBlend) + 0.10f * edgeBlend
+                            transformOrigin = TransformOrigin(pivotX, 0.5f)
                             translationX = targetX
-                            scaleX = baseScale * (1f + (abs(stretch) * 0.24f).coerceAtMost(0.14f))
-                            scaleY = baseScale
+                            scaleX = baseScale * rawScaleX
+                            scaleY = baseScale * rawScaleY
                             alpha = leftAlpha
                         }
                 )
@@ -788,14 +883,22 @@ fun PaisaBottomNav(
                     width = lensWidth,
                     height = lensHeight,
                     cornerRadius = lensCornerRadius,
+                    specularShiftProvider = {
+                        val deform = if (isDragging) {
+                            liveDragStretch
+                        } else {
+                            tanh(pillPos.velocity * 0.068f) * 0.21f
+                        }
+                        (deform / 0.21f).coerceIn(-1f, 1f)
+                    },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .graphicsLayer {
                             val pos = if (isDragging) liveDragPos else pillPos.value
-                            val stretch = if (isDragging) {
+                            val signedDeform = if (isDragging) {
                                 liveDragStretch
                             } else {
-                                (pillPos.velocity * 0.035f).coerceIn(-0.18f, 0.18f)
+                                tanh(pillPos.velocity * 0.068f) * 0.21f
                             }
                             val crossT = (pos - 1f).coerceIn(0f, 1f)
                             val fadeInU = ((crossT - 0.28f) / 0.72f).coerceIn(0f, 1f)
@@ -804,11 +907,24 @@ fun PaisaBottomNav(
                             val rightTabX = pos.coerceAtLeast(1.90f) + CENTER_SLOT_WEIGHT
                             val targetX = (paddingPx + unitWidthPx * rightTabX + insetPx).coerceIn(minXPx, maxXPx)
                             val lift = if (pos >= 1.5f) liftAmountState.value else 0f
-                            val baseScale = (0.90f + 0.10f * rightAlpha) * (1f + 0.03f * lift)
+                            val baseScale = (0.91f + 0.09f * rightAlpha) * (1f + 0.065f * lift)
 
+                            // Elastic wall rubber-band elongation when pulling right past Accounts
+                            val rightEdgePull = (pos - lastTabIdxFloat).coerceIn(0f, 0.14f)
+                            val rebound = liquidRebound.value * rightAlpha
+                            val velocityStretch = (abs(signedDeform) * 0.85f + rightEdgePull * 0.72f)
+                                .coerceIn(0f, 0.20f)
+                            val rawScaleX = (1f + velocityStretch + rebound).coerceAtLeast(0.88f)
+                            // Volume-preserving liquid squash: widens horizontally, thins subtly vertically
+                            val rawScaleY = (1f / sqrt(rawScaleX)).coerceIn(0.88f, 1.08f)
+
+                            val dragPivotX = (0.5f + tanh(signedDeform * 3.0f) * 0.14f).coerceIn(0.32f, 0.68f)
+                            val edgeBlend = (rightEdgePull / 0.05f).coerceIn(0f, 1f)
+                            val pivotX = dragPivotX * (1f - edgeBlend) + 0.90f * edgeBlend
+                            transformOrigin = TransformOrigin(pivotX, 0.5f)
                             translationX = targetX
-                            scaleX = baseScale * (1f + (abs(stretch) * 0.24f).coerceAtMost(0.14f))
-                            scaleY = baseScale
+                            scaleX = baseScale * rawScaleX
+                            scaleY = baseScale * rawScaleY
                             alpha = rightAlpha
                         }
                 )
@@ -1186,6 +1302,7 @@ private fun LiquidGlassLens(
     width: Dp,
     height: Dp,
     cornerRadius: Dp,
+    specularShiftProvider: () -> Float = { 0f },
     modifier: Modifier = Modifier
 ) {
     val lensShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
@@ -1347,5 +1464,30 @@ private fun LiquidGlassLens(
                     )
                 }
             }
-    )
+    ) {
+        // GPU-only velocity-reactive liquid specular sheen that sweeps smoothly across the glass dome
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val shift = specularShiftProvider().coerceIn(-1f, 1f)
+                    translationX = shift * size.width * 0.34f
+                    alpha = (abs(shift) * 0.65f).coerceIn(0f, 0.55f)
+                }
+                .drawWithCache {
+                    val glintBrush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = 0.42f),
+                            0.45f to Color(0xFFD8ECFF).copy(alpha = 0.18f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.32f),
+                        radius = size.height * 0.85f
+                    )
+                    onDrawBehind {
+                        drawRect(brush = glintBrush)
+                    }
+                }
+        )
+    }
 }
