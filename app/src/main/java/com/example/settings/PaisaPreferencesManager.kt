@@ -3,6 +3,7 @@ package com.example.settings
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import com.example.data.model.CategoryItem
+import com.example.data.model.CustomCategoryStyle
 import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,8 @@ data class PaisaSettings(
     val hiddenIncomeCategories: Set<String> = emptySet(),
     val renamedExpenseCategories: Map<String, String> = emptyMap(),
     val renamedIncomeCategories: Map<String, String> = emptyMap(),
+    val customExpenseCategoryStyles: Map<String, CustomCategoryStyle> = emptyMap(),
+    val customIncomeCategoryStyles: Map<String, CustomCategoryStyle> = emptyMap(),
     val hapticFeedbackEnabled: Boolean = true,
     val historyRetentionDays: Int = 0,
     val monthlyBackupReminderEnabled: Boolean = false,
@@ -54,9 +57,21 @@ data class PaisaSettings(
                 result.add(item.copy(name = displayName))
             }
         }
+        val styles = if (type == TransactionType.INCOME) customIncomeCategoryStyles else customExpenseCategoryStyles
         custom.forEach { name ->
             if (name.isNotBlank() && !hidden.contains(name) && result.none { it.name.equals(name, ignoreCase = true) }) {
-                result.add(DefaultCategories.getCategory(name, type))
+                val base = DefaultCategories.getCategory(name, type)
+                val style = styles.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+                result.add(
+                    if (style != null) {
+                        base.copy(
+                            emoji = style.emoji?.takeIf { it.isNotBlank() } ?: base.emoji,
+                            color = style.colorHex?.let { androidx.compose.ui.graphics.Color(it) } ?: base.color
+                        )
+                    } else {
+                        base
+                    }
+                )
             }
         }
         // Always guarantee at least 1 category so pickers never become empty
@@ -159,6 +174,9 @@ class PaisaPreferencesManager private constructor(context: Context) {
 
     private fun readSettings(): PaisaSettings {
         val defAcc = prefs.getLong(KEY_DEFAULT_ACCOUNT_ID, -1L).takeIf { it > 0L }
+        val expenseStyles = readStyleMap(KEY_CUSTOM_EXPENSE_CAT_STYLES)
+        val incomeStyles = readStyleMap(KEY_CUSTOM_INCOME_CAT_STYLES)
+        DefaultCategories.updateCustomStyles(expenseStyles, incomeStyles)
         return PaisaSettings(
             defaultAccountId = defAcc,
             hideBalances = prefs.getBoolean(KEY_HIDE_BALANCES, false),
@@ -175,6 +193,8 @@ class PaisaPreferencesManager private constructor(context: Context) {
             hiddenIncomeCategories = readStringList(KEY_HIDDEN_INCOME_CATS).toSet(),
             renamedExpenseCategories = readStringMap(KEY_RENAMED_EXPENSE_CATS),
             renamedIncomeCategories = readStringMap(KEY_RENAMED_INCOME_CATS),
+            customExpenseCategoryStyles = expenseStyles,
+            customIncomeCategoryStyles = incomeStyles,
             hapticFeedbackEnabled = prefs.getBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, true),
             historyRetentionDays = prefs.getInt(KEY_HISTORY_RETENTION_DAYS, 0),
             monthlyBackupReminderEnabled = prefs.getBoolean(KEY_MONTHLY_BACKUP_REMINDER_ENABLED, false),
@@ -235,7 +255,12 @@ class PaisaPreferencesManager private constructor(context: Context) {
         prefs.edit().putLong(KEY_LAST_BACKUP_TIMESTAMP, timestampMillis).apply()
     }
 
-    fun addCustomCategory(name: String, type: TransactionType): Boolean {
+    fun addCustomCategory(
+        name: String,
+        type: TransactionType,
+        emoji: String? = null,
+        colorHex: Long? = null
+    ): Boolean {
         val clean = name.trim()
         if (clean.isBlank()) return false
         return synchronized(stateLock) {
@@ -247,6 +272,15 @@ class PaisaPreferencesManager private constructor(context: Context) {
             val key = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
             val updated = readStringList(key) + clean
             writeStringList(key, updated)
+
+            val cleanEmoji = emoji?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanEmoji != null || colorHex != null) {
+                val styleKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CAT_STYLES else KEY_CUSTOM_EXPENSE_CAT_STYLES
+                val styleMap = readStyleMap(styleKey).toMutableMap()
+                styleMap[clean] = CustomCategoryStyle(emoji = cleanEmoji, colorHex = colorHex)
+                writeStyleMap(styleKey, styleMap)
+            }
+
             hasLoadedInitial = true
             _settings.value = readSettings()
             true
@@ -264,10 +298,17 @@ class PaisaPreferencesManager private constructor(context: Context) {
             if (isCustom) {
                 val listKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
                 val hiddenKey = if (type == TransactionType.INCOME) KEY_HIDDEN_INCOME_CATS else KEY_HIDDEN_EXPENSE_CATS
+                val styleKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CAT_STYLES else KEY_CUSTOM_EXPENSE_CAT_STYLES
                 val list = readStringList(listKey).map { if (it == originalKey) clean else it }
                 writeStringList(listKey, list)
                 val hidden = readStringList(hiddenKey).map { if (it == originalKey) clean else it }
                 writeStringList(hiddenKey, hidden)
+                val styles = readStyleMap(styleKey).toMutableMap()
+                val existingStyle = styles.remove(originalKey)
+                if (existingStyle != null) {
+                    styles[clean] = existingStyle
+                    writeStyleMap(styleKey, styles)
+                }
             } else {
                 val mapKey = if (type == TransactionType.INCOME) KEY_RENAMED_INCOME_CATS else KEY_RENAMED_EXPENSE_CATS
                 val map = readStringMap(mapKey).toMutableMap()
@@ -306,8 +347,13 @@ class PaisaPreferencesManager private constructor(context: Context) {
     fun deleteCustomCategory(name: String, type: TransactionType) = mutatePrefs {
         val listKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CATS else KEY_CUSTOM_EXPENSE_CATS
         val hiddenKey = if (type == TransactionType.INCOME) KEY_HIDDEN_INCOME_CATS else KEY_HIDDEN_EXPENSE_CATS
+        val styleKey = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME_CAT_STYLES else KEY_CUSTOM_EXPENSE_CAT_STYLES
         writeStringList(listKey, readStringList(listKey).filterNot { it == name })
         writeStringList(hiddenKey, readStringList(hiddenKey).filterNot { it == name })
+        val styles = readStyleMap(styleKey).toMutableMap()
+        if (styles.remove(name) != null) {
+            writeStyleMap(styleKey, styles)
+        }
     }
 
     fun toBackupJson(
@@ -348,6 +394,8 @@ class PaisaPreferencesManager private constructor(context: Context) {
             put("hiddenIncomeCategories", listToJsonArray(s.hiddenIncomeCategories))
             put("renamedExpenseCategories", mapToJsonObject(s.renamedExpenseCategories))
             put("renamedIncomeCategories", mapToJsonObject(s.renamedIncomeCategories))
+            put("customExpenseCategoryStyles", styleMapToJsonObject(s.customExpenseCategoryStyles))
+            put("customIncomeCategoryStyles", styleMapToJsonObject(s.customIncomeCategoryStyles))
             put("hapticFeedbackEnabled", s.hapticFeedbackEnabled)
             put("historyRetentionDays", s.historyRetentionDays)
             put("monthlyBackupReminderEnabled", s.monthlyBackupReminderEnabled)
@@ -429,12 +477,23 @@ class PaisaPreferencesManager private constructor(context: Context) {
                     finalCustomIncome.any { it.equals(hiddenName, ignoreCase = true) }
             }
 
+        val restoredExpenseStyles = LinkedHashMap<String, CustomCategoryStyle>().apply {
+            readStyleMapFromJson(categoriesJson, "customExpenseCategoryStyles")?.let(::putAll)
+            readStyleMapFromJson(json, "customExpenseCategoryStyles")?.let(::putAll)
+        }
+        val restoredIncomeStyles = LinkedHashMap<String, CustomCategoryStyle>().apply {
+            readStyleMapFromJson(categoriesJson, "customIncomeCategoryStyles")?.let(::putAll)
+            readStyleMapFromJson(json, "customIncomeCategoryStyles")?.let(::putAll)
+        }
+
         editor.putString(KEY_CUSTOM_EXPENSE_CATS, listToJsonArray(finalCustomExpense).toString())
         editor.putString(KEY_CUSTOM_INCOME_CATS, listToJsonArray(finalCustomIncome).toString())
         editor.putString(KEY_HIDDEN_EXPENSE_CATS, listToJsonArray(restoredHiddenExpense).toString())
         editor.putString(KEY_HIDDEN_INCOME_CATS, listToJsonArray(restoredHiddenIncome).toString())
         editor.putString(KEY_RENAMED_EXPENSE_CATS, mapToJsonObject(restoredRenamedExpense).toString())
         editor.putString(KEY_RENAMED_INCOME_CATS, mapToJsonObject(restoredRenamedIncome).toString())
+        editor.putString(KEY_CUSTOM_EXPENSE_CAT_STYLES, styleMapToJsonObject(restoredExpenseStyles).toString())
+        editor.putString(KEY_CUSTOM_INCOME_CAT_STYLES, styleMapToJsonObject(restoredIncomeStyles).toString())
         // Synchronous commit on IO thread guarantees restored categories are durably persisted immediately
         editor.commit()
     }
@@ -557,6 +616,62 @@ class PaisaPreferencesManager private constructor(context: Context) {
         return map
     }
 
+    private fun readStyleMap(key: String): Map<String, CustomCategoryStyle> {
+        val raw = prefs.getString(key, null) ?: return emptyMap()
+        return try {
+            jsonObjectToStyleMap(JSONObject(raw))
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun writeStyleMap(key: String, map: Map<String, CustomCategoryStyle>) {
+        prefs.edit().putString(key, styleMapToJsonObject(map).toString()).apply()
+    }
+
+    private fun readStyleMapFromJson(json: JSONObject?, key: String): Map<String, CustomCategoryStyle>? {
+        if (json == null || !json.has(key) || json.isNull(key)) return null
+        val obj = json.optJSONObject(key)
+        if (obj != null) return jsonObjectToStyleMap(obj)
+        val rawStr = json.optString(key, "").trim()
+        if (rawStr.startsWith("{")) {
+            return try {
+                jsonObjectToStyleMap(JSONObject(rawStr))
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
+    }
+
+    private fun styleMapToJsonObject(map: Map<String, CustomCategoryStyle>): JSONObject {
+        val obj = JSONObject()
+        map.forEach { (k, v) ->
+            if (k.isNotBlank() && (!v.emoji.isNullOrBlank() || v.colorHex != null)) {
+                obj.put(k, JSONObject().apply {
+                    if (!v.emoji.isNullOrBlank()) put("emoji", v.emoji)
+                    if (v.colorHex != null) put("colorHex", v.colorHex)
+                })
+            }
+        }
+        return obj
+    }
+
+    private fun jsonObjectToStyleMap(obj: JSONObject): Map<String, CustomCategoryStyle> {
+        val map = LinkedHashMap<String, CustomCategoryStyle>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val entry = obj.optJSONObject(k) ?: continue
+            val emoji = entry.optString("emoji", "").trim().takeIf { it.isNotEmpty() }
+            val colorHex = if (entry.has("colorHex") && !entry.isNull("colorHex")) entry.optLong("colorHex") else null
+            if (k.isNotBlank() && (emoji != null || colorHex != null)) {
+                map[k] = CustomCategoryStyle(emoji = emoji, colorHex = colorHex)
+            }
+        }
+        return map
+    }
+
     companion object {
         private const val PREFS_NAME = "paisa_app_settings"
         private const val KEY_DEFAULT_ACCOUNT_ID = "default_account_id"
@@ -574,6 +689,8 @@ class PaisaPreferencesManager private constructor(context: Context) {
         private const val KEY_HIDDEN_INCOME_CATS = "hidden_income_categories"
         private const val KEY_RENAMED_EXPENSE_CATS = "renamed_expense_categories"
         private const val KEY_RENAMED_INCOME_CATS = "renamed_income_categories"
+        private const val KEY_CUSTOM_EXPENSE_CAT_STYLES = "custom_expense_category_styles"
+        private const val KEY_CUSTOM_INCOME_CAT_STYLES = "custom_income_category_styles"
         private const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
         private const val KEY_HISTORY_RETENTION_DAYS = "history_retention_days"
         private const val KEY_MONTHLY_BACKUP_REMINDER_ENABLED = "monthly_backup_reminder_enabled"

@@ -16,10 +16,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,23 +36,19 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -75,18 +69,22 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlinx.coroutines.launch
 import com.example.data.local.entity.AccountEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.CategoryItem
 import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
+import com.example.ui.components.CategoryPickerSheet
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.FrostedGlassButton
+import com.example.ui.components.LiquidGlassCircleIconButton
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
+import com.example.ui.components.paisaLiquidGlassCardSurface
 import com.example.util.MathExpressionEvaluator
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -102,6 +100,10 @@ fun AddTransactionSheet(
     defaultAccountId: Long? = null,
     expenseCategories: List<CategoryItem> = DefaultCategories.expenseCategories,
     incomeCategories: List<CategoryItem> = DefaultCategories.incomeCategories,
+    customExpenseCategoryNames: Set<String> = emptySet(),
+    customIncomeCategoryNames: Set<String> = emptySet(),
+    onAddCategory: (name: String, type: TransactionType, emoji: String, colorHex: Long) -> Boolean = { _, _, _, _ -> false },
+    onDeleteCustomCategory: (name: String, type: TransactionType) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
     onSave: (
         id: Long,
@@ -116,7 +118,6 @@ fun AddTransactionSheet(
         isSettled: Boolean
     ) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
 
     val isEditingLent = remember(editingTransaction) {
@@ -196,6 +197,7 @@ fun AddTransactionSheet(
     }
 
     var showDatePickerDialog by remember { mutableStateOf(false) }
+    var showCategoryPickerSheet by remember { mutableStateOf(false) }
 
     val formattedEntryDate = remember(timestamp) {
         SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(timestamp))
@@ -260,60 +262,61 @@ fun AddTransactionSheet(
         )
     }
 
-    ModalBottomSheet(
+    if (showCategoryPickerSheet && selectedType != TransactionType.LENT) {
+        val activeCustomNames = if (selectedType == TransactionType.INCOME) {
+            customIncomeCategoryNames
+        } else {
+            customExpenseCategoryNames
+        }
+        CategoryPickerSheet(
+            categories = availableCategories,
+            customCategoryNames = activeCustomNames,
+            selectedCategory = selectedCategory,
+            transactionType = selectedType,
+            onSelectCategory = { selectedCategory = it },
+            onAddCategory = onAddCategory,
+            onDeleteCustomCategory = { name, type ->
+                onDeleteCustomCategory(name, type)
+                if (selectedCategory.equals(name, ignoreCase = true)) {
+                    selectedCategory = availableCategories
+                        .firstOrNull { !it.name.equals(name, ignoreCase = true) }
+                        ?.name ?: "Other"
+                }
+            },
+            onDismiss = { showCategoryPickerSheet = false }
+        )
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-        containerColor = sheetBg,
-        scrimColor = Color.Black.copy(alpha = 0.62f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .height(4.5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.28f))
-                )
-            }
-        },
-        modifier = Modifier.testTag("add_transaction_bottom_sheet")
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        val sheetView = LocalView.current
-        val density = LocalDensity.current
+        val dialogView = LocalView.current
         val focusManager = LocalFocusManager.current
         val keyboardController = LocalSoftwareKeyboardController.current
-        val coroutineScope = rememberCoroutineScope()
-        val imeBottomPx by rememberUpdatedState(WindowInsets.ime.getBottom(density))
         val currentOnDismiss by rememberUpdatedState(onDismiss)
+        val currentShowCategoryPicker by rememberUpdatedState(showCategoryPickerSheet)
 
-        // Intercept Back inside the sheet's own Dialog window:
-        // If the soft keyboard is visible, dismiss ONLY the keyboard & clear focus.
-        // Only dismiss the New Entry sheet when the keyboard is already closed.
-        DisposableEffect(sheetView) {
-            val backDispatcher = sheetView.findViewTreeOnBackPressedDispatcherOwner()?.onBackPressedDispatcher
+        // Intercept Back inside the floating card's Dialog window:
+        // Hide keyboard first if open; close Category Picker if open; else dismiss card.
+        DisposableEffect(dialogView) {
+            val backDispatcher = dialogView.findViewTreeOnBackPressedDispatcherOwner()?.onBackPressedDispatcher
             val callback = object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    val rootInsetsImeVisible = ViewCompat.getRootWindowInsets(sheetView)
-                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                    val isKeyboardOpen = rootInsetsImeVisible || imeBottomPx > 0
+                    val rootInsets = ViewCompat.getRootWindowInsets(dialogView)
+                    val isKeyboardOpen = rootInsets?.isVisible(WindowInsetsCompat.Type.ime()) == true ||
+                        (rootInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0) > 0
                     if (isKeyboardOpen) {
                         keyboardController?.hide()
                         focusManager.clearFocus()
+                    } else if (currentShowCategoryPicker) {
+                        showCategoryPickerSheet = false
                     } else {
-                        coroutineScope.launch {
-                            sheetState.hide()
-                        }.invokeOnCompletion {
-                            if (!sheetState.isVisible) {
-                                currentOnDismiss()
-                            }
-                        }
+                        currentOnDismiss()
                     }
                 }
             }
@@ -323,47 +326,72 @@ fun AddTransactionSheet(
             }
         }
 
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 720.dp)
+                .paisaLiquidGlassCardSurface(cornerRadius = 26)
+                .testTag("add_transaction_bottom_sheet")
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                Column {
-                    Text(
-                        text = if (editingTransaction != null) "Edit Entry" else "New Entry",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = when (selectedType) {
-                            TransactionType.EXPENSE -> "Record a spending transaction"
-                            TransactionType.INCOME -> "Record incoming money"
-                            TransactionType.LENT -> "Record money given to a person"
-                            else -> "Record transaction"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF94A3B8)
-                    )
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (editingTransaction != null) "Edit Entry" else "New Entry",
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when (selectedType) {
+                                TransactionType.EXPENSE -> "Record a spending transaction"
+                                TransactionType.INCOME -> "Record incoming money"
+                                TransactionType.LENT -> "Record money given to a person"
+                                else -> "Record transaction"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    LiquidGlassCircleIconButton(
+                        onClick = onDismiss,
+                        contentDescription = "Close"
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = Color(0xFF94A3B8)
-                    )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Scrollable Body
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
 
             if (!isEditingLent) {
                 // Sliding Apple-style Liquid Glass 2-Tab Switcher (Expense / Income)
@@ -741,66 +769,93 @@ fun AddTransactionSheet(
                 }
             }
 
-            // Categories (if not lent)
+            // Category Selector Card (fixed height so Expense & Income tabs match size)
             if (selectedType != TransactionType.LENT) {
+                val activeCatItem = remember(selectedCategory, selectedType, availableCategories) {
+                    availableCategories.firstOrNull { it.name.equals(selectedCategory, ignoreCase = true) }
+                        ?: DefaultCategories.getCategory(selectedCategory, selectedType)
+                }
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Category",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFCBD5E1)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, subtleBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showCategoryPickerSheet = true
+                        }
+                        .testTag("tx_category_picker_button")
                 ) {
-                    availableCategories.forEach { cat ->
-                        val isSelected = selectedCategory == cat.name
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) cat.color.copy(alpha = 0.26f) else cardBg,
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) cat.color else Color.White.copy(alpha = 0.10f)
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedCategory = cat.name
-                                }
-                                .testTag("cat_chip_${cat.name.replace(" ", "_").lowercase()}")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(activeCatItem.color.copy(alpha = 0.22f))
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(cat.color.copy(alpha = 0.22f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                if (!activeCatItem.emoji.isNullOrBlank()) {
+                                    Text(
+                                        text = activeCatItem.emoji,
+                                        fontSize = 18.sp
+                                    )
+                                } else {
                                     Icon(
-                                        imageVector = cat.icon,
-                                        contentDescription = cat.name,
-                                        tint = cat.color,
-                                        modifier = Modifier.size(14.dp)
+                                        imageVector = activeCatItem.icon,
+                                        contentDescription = activeCatItem.name,
+                                        tint = activeCatItem.color,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = cat.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color(0xFFE2E8F0),
+                                    text = "Category",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = activeCatItem.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
                                     maxLines = 1,
-                                    softWrap = false
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Change",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = activeHighlight
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Choose Category",
+                                tint = activeHighlight,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -822,9 +877,11 @@ fun AddTransactionSheet(
                 singleLine = true
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            } // End scrollable body
 
-            // Save Button
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Pinned Save Button
             val finalAmount = evaluatedAmount ?: 0.0
             val isValid = finalAmount > 0 && selectedAccountId != 0L &&
                     (selectedType != TransactionType.LENT || personNameText.isNotBlank())
@@ -868,8 +925,7 @@ fun AddTransactionSheet(
                     color = Color.White
                 )
             }
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
+    }
     }
 }

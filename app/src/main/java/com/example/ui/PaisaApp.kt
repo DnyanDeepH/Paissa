@@ -79,6 +79,7 @@ import com.example.ui.screens.ExportPdfDialog
 import com.example.ui.screens.OverviewScreen
 import com.example.ui.screens.PeopleScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.viewmodel.OverviewTypeFilter
 import com.example.ui.viewmodel.PaisaTab
 import com.example.ui.viewmodel.PaisaViewModel
 import com.example.util.PaisaHapticFeedback
@@ -219,6 +220,7 @@ fun PaisaApp(
                                 onSearchChange = { viewModel.setSearchQuery(it) },
                                 onTypeFilterChange = { viewModel.setTypeFilter(it) },
                                 onAccountFilterChange = { viewModel.setAccountFilter(it) },
+                                onCategoryFilterChange = { viewModel.setCategoryFilter(it) },
                                 onTransactionClick = { viewModel.openAddTransactionSheet(it) },
                                 onDeleteTransaction = { viewModel.deleteTransactionWithUndo(it) },
                                 onDuplicateTransaction = { viewModel.duplicateTransaction(it) },
@@ -237,6 +239,13 @@ fun PaisaApp(
                                 onResetMonth = { viewModel.resetToCurrentMonth() },
                                 onSelectCalendarDate = { y, m, d, byDay ->
                                     viewModel.selectCalendarDate(y, m, d, byDay)
+                                },
+                                onViewCategoryInOverview = { category, accountId ->
+                                    viewModel.setSearchQuery("")
+                                    viewModel.setTypeFilter(OverviewTypeFilter.EXPENSE)
+                                    viewModel.setAccountFilter(accountId)
+                                    viewModel.setCategoryFilter(category)
+                                    viewModel.setTab(PaisaTab.OVERVIEW)
                                 }
                             )
                         }
@@ -304,16 +313,6 @@ fun PaisaApp(
                             },
                             onSetHistoryRetentionDays = { viewModel.setHistoryRetentionDays(it) },
                             onSetMonthlyBackupReminder = { viewModel.setMonthlyBackupReminder(it) },
-                            onAddCategory = { name, type -> viewModel.addCustomCategory(name, type) },
-                            onRenameCategory = { key, newName, isCustom, type ->
-                                viewModel.renameCategory(key, newName, isCustom, type)
-                            },
-                            onToggleCategoryHidden = { key, type ->
-                                viewModel.toggleCategoryHidden(key, type)
-                            },
-                            onDeleteCustomCategory = { name, type ->
-                                viewModel.deleteCustomCategory(name, type)
-                            },
                             onAddRecurringEntry = { title, amount, type, cat, accId, day, note ->
                                 viewModel.addRecurringEntry(title, amount, type, cat, accId, day, note)
                             },
@@ -362,6 +361,14 @@ fun PaisaApp(
                 defaultAccountId = uiState.defaultAccountId,
                 expenseCategories = uiState.activeExpenseCategories,
                 incomeCategories = uiState.activeIncomeCategories,
+                customExpenseCategoryNames = uiState.settings.customExpenseCategories.toSet(),
+                customIncomeCategoryNames = uiState.settings.customIncomeCategories.toSet(),
+                onAddCategory = { name, type, emoji, colorHex ->
+                    viewModel.addCustomCategory(name, type, emoji, colorHex)
+                },
+                onDeleteCustomCategory = { name, type ->
+                    viewModel.deleteCustomCategory(name, type)
+                },
                 onDismiss = { viewModel.closeAddTransactionSheet() },
                 onSave = { id, accountId, toAccountId, amount, type, category, note, timestamp, personName, isSettled ->
                     viewModel.saveTransaction(
@@ -450,7 +457,10 @@ fun PaisaApp(
 
             Dialog(
                 onDismissRequest = { viewModel.cancelDeleteTransaction() },
-                properties = DialogProperties(usePlatformDefaultWidth = false)
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),

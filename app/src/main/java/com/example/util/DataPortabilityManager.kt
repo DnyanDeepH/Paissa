@@ -123,6 +123,8 @@ object DataPortabilityManager {
                     put("hiddenIncomeCategories", settingsJson.optJSONArray("hiddenIncomeCategories") ?: JSONArray())
                     put("renamedExpenseCategories", settingsJson.optJSONObject("renamedExpenseCategories") ?: JSONObject())
                     put("renamedIncomeCategories", settingsJson.optJSONObject("renamedIncomeCategories") ?: JSONObject())
+                    put("customExpenseCategoryStyles", settingsJson.optJSONObject("customExpenseCategoryStyles") ?: JSONObject())
+                    put("customIncomeCategoryStyles", settingsJson.optJSONObject("customIncomeCategoryStyles") ?: JSONObject())
                 })
             }
 

@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -47,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -112,6 +118,7 @@ fun OverviewScreen(
     onSearchChange: (String) -> Unit,
     onTypeFilterChange: (OverviewTypeFilter) -> Unit = {},
     onAccountFilterChange: (Long?) -> Unit,
+    onCategoryFilterChange: (String?) -> Unit = {},
     onTransactionClick: (TransactionEntity) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
     onDuplicateTransaction: (TransactionEntity) -> Unit = {},
@@ -170,7 +177,8 @@ fun OverviewScreen(
     }
     val hasActiveFilters = uiState.searchQuery.isNotBlank() ||
             uiState.selectedTypeFilter != OverviewTypeFilter.ALL ||
-            uiState.selectedAccountFilterId != null
+            uiState.selectedAccountFilterId != null ||
+            uiState.selectedCategoryFilter != null
 
     val topBarInset = LocalTopBarInsetPadding.current
 
@@ -643,7 +651,12 @@ fun OverviewScreen(
                         }
                         LiquidGlassFilterChip(
                             selected = isSelected,
-                            onClick = { onTypeFilterChange(filter) },
+                            onClick = {
+                                if (filter == OverviewTypeFilter.ALL) {
+                                    onCategoryFilterChange(null)
+                                }
+                                onTypeFilterChange(filter)
+                            },
                             accentColor = chipAccent,
                             idleBgColor = cardBg,
                             modifier = Modifier.testTag("overview_type_filter_${filter.name.lowercase()}")
@@ -664,6 +677,58 @@ fun OverviewScreen(
                                 color = if (isSelected) Color.White else Color(0xFFCBD5E1),
                                 maxLines = 1,
                                 softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                // Dismissible active category filter chip (set from Analytics -> View all in Overview)
+                AnimatedVisibility(
+                    visible = uiState.selectedCategoryFilter != null,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+                ) {
+                    val activeCategory = uiState.selectedCategoryFilter.orEmpty()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassFilterChip(
+                            selected = true,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCategoryFilterChange(null)
+                            },
+                            accentColor = expenseRed,
+                            idleBgColor = cardBg,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("overview_active_category_filter_chip")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(expenseHighlight)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = activeCategory,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear category filter",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -740,6 +805,7 @@ fun OverviewScreen(
                                     onSearchChange("")
                                     onTypeFilterChange(OverviewTypeFilter.ALL)
                                     onAccountFilterChange(null)
+                                    onCategoryFilterChange(null)
                                 },
                                 accentColor = skyAccent,
                                 contentColor = Color.White,

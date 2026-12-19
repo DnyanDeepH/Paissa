@@ -38,7 +38,8 @@ data class CategorySpending(
     val percentage: Float,
     val color: Color,
     val icon: ImageVector,
-    val transactionCount: Int
+    val transactionCount: Int,
+    val emoji: String? = null
 )
 
 @Immutable

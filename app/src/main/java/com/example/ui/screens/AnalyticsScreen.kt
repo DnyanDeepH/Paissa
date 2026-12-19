@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,57 +24,64 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DonutLarge
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AccountType
+import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
 import com.example.ui.components.AppleHeroCard
+import com.example.ui.components.ExpandableCategoryRankingCard
 import com.example.ui.components.FloatingCalendarDialog
 import com.example.ui.components.LiquidGlassCalendarNavBar
 import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.components.PaisaDonutChart
+import com.example.ui.components.PaisaSpendingHeatmap
 import com.example.ui.components.PaisaWeeklyBarChart
 import com.example.ui.components.formatRollingAmount
 import com.example.ui.components.rememberAnimatedDouble
+import com.example.ui.viewmodel.CategorySpending
+import com.example.ui.viewmodel.DailySpending
 import com.example.ui.viewmodel.PaisaUiState
-import com.example.util.FormatCache
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
-
-private val AnalyticsCardShape = RoundedCornerShape(18.dp)
-private val AnalyticsIconShape = RoundedCornerShape(11.dp)
-private val AnalyticsBadgeShape = RoundedCornerShape(6.dp)
-private val AnalyticsProgressShape = RoundedCornerShape(3.dp)
-private val AnalyticsCardBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
 
 @Composable
 fun AnalyticsScreen(
@@ -78,6 +90,7 @@ fun AnalyticsScreen(
     onNextMonth: () -> Unit,
     onResetMonth: () -> Unit,
     onSelectCalendarDate: (year: Int, monthZeroBased: Int, dayOfMonth: Int, filterByDay: Boolean) -> Unit = { _, _, _, _ -> },
+    onViewCategoryInOverview: (category: String, accountId: Long?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val currencyFormatter = remember {
@@ -85,8 +98,20 @@ fun AnalyticsScreen(
             maximumFractionDigits = 0
         }
     }
+    val haptic = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     var showCalendarDialog by remember { mutableStateOf(false) }
+    var selectedAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var expandedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Clear local account filter safely if the selected account was deleted
+    LaunchedEffect(uiState.accounts, selectedAccountId) {
+        if (selectedAccountId != null && uiState.accounts.none { it.account.id == selectedAccountId }) {
+            selectedAccountId = null
+        }
+    }
 
     if (showCalendarDialog) {
         FloatingCalendarDialog(
@@ -112,19 +137,131 @@ fun AnalyticsScreen(
     val expenseHighlight = Color(0xFFFF8A80)
     val skyAccent = Color(0xFF38BDF8)
 
-    // Real derived financial metrics from uiState
-    val income = uiState.monthlyTotalIncome
-    val expense = uiState.monthlyTotalExpense
-    val netFlow = uiState.monthlyNetSavings
+    val accountNamesById = remember(uiState.accounts) {
+        uiState.accounts.associate { it.account.id to it.account.name }
+    }
+
+    // Cross-filter every chart and KPI cleanly by the selected account chip
+    val scopedAllTx = remember(uiState.allTransactions, selectedAccountId) {
+        val accId = selectedAccountId
+        if (accId == null) uiState.allTransactions
+        else uiState.allTransactions.filter { it.accountId == accId }
+    }
+
+    val periodTransactions = remember(uiState.currentMonthTransactions, selectedAccountId) {
+        val accId = selectedAccountId
+        if (accId == null) uiState.currentMonthTransactions
+        else uiState.currentMonthTransactions.filter { it.accountId == accId }
+    }
+
+    // Full calendar-month subset so Heatmap & Category Sparklines always display the entire month
+    // even when a specific single day is picked from the calendar dialog.
+    val fullMonthTransactions = remember(scopedAllTx, uiState.selectedDateMillis) {
+        val startCal = Calendar.getInstance().apply {
+            timeInMillis = uiState.selectedDateMillis
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val endCal = Calendar.getInstance().apply {
+            timeInMillis = startCal.timeInMillis
+            set(Calendar.DAY_OF_MONTH, startCal.getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        val startMs = startCal.timeInMillis
+        val endMs = endCal.timeInMillis
+        scopedAllTx.filter { it.timestamp in startMs..endMs }
+    }
+
+    val income = remember(periodTransactions, selectedAccountId, uiState.monthlyTotalIncome) {
+        if (selectedAccountId == null) uiState.monthlyTotalIncome
+        else periodTransactions.filter { it.type == TransactionType.INCOME.name }.sumOf { it.amount }
+    }
+    val expense = remember(periodTransactions, selectedAccountId, uiState.monthlyTotalExpense) {
+        if (selectedAccountId == null) uiState.monthlyTotalExpense
+        else periodTransactions.filter { it.type == TransactionType.EXPENSE.name }.sumOf { it.amount }
+    }
+    val netFlow = income - expense
+
+    val categorySpendings = remember(periodTransactions, expense, selectedAccountId, uiState.categorySpendings) {
+        if (selectedAccountId == null) {
+            uiState.categorySpendings
+        } else {
+            val expenseTx = periodTransactions.filter { it.type == TransactionType.EXPENSE.name }
+            expenseTx.groupBy { it.category }.map { (catName, txList) ->
+                val totalCatSpend = txList.sumOf { it.amount }
+                val pct = if (expense > 0.0) (totalCatSpend / expense).toFloat() else 0f
+                val catItem = DefaultCategories.getCategory(catName, TransactionType.EXPENSE)
+                CategorySpending(
+                    categoryName = catName,
+                    totalAmount = totalCatSpend,
+                    percentage = pct,
+                    color = catItem.color,
+                    icon = catItem.icon,
+                    transactionCount = txList.size,
+                    emoji = catItem.emoji
+                )
+            }.sortedByDescending { it.totalAmount }
+        }
+    }
+
+    val expenseByCategoryMonth = remember(fullMonthTransactions) {
+        fullMonthTransactions
+            .filter { it.type == TransactionType.EXPENSE.name }
+            .groupBy { it.category }
+    }
+
+    val weeklyDailyTrends = remember(scopedAllTx, uiState.selectedDateMillis, selectedAccountId, uiState.weeklyDailyTrends) {
+        if (selectedAccountId == null) {
+            uiState.weeklyDailyTrends
+        } else {
+            val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
+            val todayCal = Calendar.getInstance()
+            val anchorCal = Calendar.getInstance().apply { timeInMillis = uiState.selectedDateMillis }
+            (6 downTo 0).map { i ->
+                val dCal = Calendar.getInstance().apply {
+                    time = anchorCal.time
+                    add(Calendar.DAY_OF_YEAR, -i)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val dStart = dCal.timeInMillis
+                val dEnd = dStart + 86_400_000L - 1L
+                val isToday = dCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) &&
+                    dCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR)
+                val dayTotal = scopedAllTx.filter {
+                    it.type == TransactionType.EXPENSE.name && it.timestamp in dStart..dEnd
+                }.sumOf { it.amount }
+                DailySpending(
+                    dayLabel = dayFormat.format(dCal.time),
+                    dateEpoch = dStart,
+                    amount = dayTotal,
+                    isToday = isToday
+                )
+            }
+        }
+    }
+
+    // Clear expanded category if it no longer exists under the newly selected filter/month
+    LaunchedEffect(categorySpendings, expandedCategoryName) {
+        if (expandedCategoryName != null && categorySpendings.none { it.categoryName == expandedCategoryName }) {
+            expandedCategoryName = null
+        }
+    }
 
     val savingsRatePct = remember(income, expense) {
         if (income > 0.0) (((income - expense) / income) * 100.0).toInt() else null
     }
-
-    val expenseEntryCount = remember(uiState.currentMonthTransactions) {
-        uiState.currentMonthTransactions.count { it.type == TransactionType.EXPENSE.name }
+    val expenseEntryCount = remember(periodTransactions) {
+        periodTransactions.count { it.type == TransactionType.EXPENSE.name }
     }
-
     val dailyAverageSpend = remember(expense, uiState.selectedDateMillis, uiState.isSpecificDayFiltered) {
         if (expense <= 0.0) {
             0.0
@@ -143,11 +280,15 @@ fun AnalyticsScreen(
             expense / days
         }
     }
-    val topCategory = uiState.categorySpendings.firstOrNull()
+    val topCategory = categorySpendings.firstOrNull()
+    val activeAccountName = remember(selectedAccountId, accountNamesById) {
+        selectedAccountId?.let { accountNamesById[it] }
+    }
 
     val topBarInset = LocalTopBarInsetPadding.current
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .testTag("analytics_screen"),
@@ -170,7 +311,57 @@ fun AnalyticsScreen(
             )
         }
 
-        // 2. Apple Card-Style Executive Cash Flow Summary Card
+        // 2. Account Filter Chips Strip (cross-filters every chart & KPI together)
+        if (uiState.accounts.isNotEmpty()) {
+            item(key = "analytics_account_filters", contentType = "account_filter_chips") {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("analytics_account_filter_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "acc_chip_all") {
+                        AccountFilterChip(
+                            label = "All Accounts",
+                            dotColor = skyAccent,
+                            isSelected = selectedAccountId == null,
+                            onClick = {
+                                if (selectedAccountId != null) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedAccountId = null
+                                }
+                            },
+                            modifier = Modifier.testTag("analytics_filter_all")
+                        )
+                    }
+                    items(
+                        items = uiState.accounts,
+                        key = { "acc_chip_${it.account.id}" }
+                    ) { accWithBalance ->
+                        val acc = accWithBalance.account
+                        val dotColor = when {
+                            acc.type.equals(AccountType.CASH.name, ignoreCase = true) -> Color(0xFF34D399)
+                            acc.type.equals(AccountType.CREDIT_CARD.name, ignoreCase = true) -> Color(0xFFFF8A3D)
+                            acc.type.equals(AccountType.WALLET.name, ignoreCase = true) -> Color(0xFFA78BFA)
+                            else -> skyAccent
+                        }
+                        AccountFilterChip(
+                            label = acc.name,
+                            dotColor = dotColor,
+                            isSelected = selectedAccountId == acc.id,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedAccountId = if (selectedAccountId == acc.id) null else acc.id
+                            },
+                            modifier = Modifier.testTag("analytics_filter_acc_${acc.id}")
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Apple Card-Style Executive Cash Flow Summary Card
         item(key = "analytics_cashflow_hero", contentType = "cashflow_hero") {
             val animIncome = rememberAnimatedDouble(income)
             val animExpense = rememberAnimatedDouble(expense)
@@ -189,12 +380,21 @@ fun AnalyticsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Cash Flow Summary",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Cash Flow Summary",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        if (activeAccountName != null) {
+                            Text(
+                                text = "Filtered by $activeAccountName",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = skyAccent
+                            )
+                        }
+                    }
 
                     val badgeBg = when {
                         savingsRatePct == null && expense > 0.0 -> expenseRed.copy(alpha = 0.16f)
@@ -231,7 +431,6 @@ fun AnalyticsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 3-Column KPI Strip: Income | Expense | Net Flow (Animated Rolling Counters)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -266,7 +465,6 @@ fun AnalyticsScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Smoothly Animated Income vs Expense Ratio Bar
                 val totalVolume = income + expense
                 val targetIncomeRatio = if (totalVolume > 0.0) (income / totalVolume).toFloat().coerceIn(0f, 1f) else 0f
                 val targetExpenseRatio = if (totalVolume > 0.0) (expense / totalVolume).toFloat().coerceIn(0f, 1f) else 0f
@@ -316,9 +514,25 @@ fun AnalyticsScreen(
             }
         }
 
-        // 3. Key Insights 2-Column Metric Cards
+        // 4. Key Insights 2-Column Metric Cards with subtle press scale interactivity
         item(key = "analytics_insights_row", contentType = "insights_row") {
             val animDailyAverage = rememberAnimatedDouble(dailyAverageSpend)
+            val dailyInteraction = remember { MutableInteractionSource() }
+            val dailyPressed by dailyInteraction.collectIsPressedAsState()
+            val dailyScale by animateFloatAsState(
+                targetValue = if (dailyPressed) 0.97f else 1f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+                label = "daily_avg_press_scale"
+            )
+
+            val topCatInteraction = remember { MutableInteractionSource() }
+            val topCatPressed by topCatInteraction.collectIsPressedAsState()
+            val topCatScale by animateFloatAsState(
+                targetValue = if (topCatPressed) 0.97f else 1f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+                label = "top_cat_press_scale"
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -328,7 +542,22 @@ fun AnalyticsScreen(
                     shape = RoundedCornerShape(18.dp),
                     color = cardBg,
                     border = BorderStroke(1.dp, subtleBorder),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            scaleX = dailyScale
+                            scaleY = dailyScale
+                        }
+                        .clickable(
+                            interactionSource = dailyInteraction,
+                            indication = null
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            coroutineScope.launch {
+                                val heatmapIdx = if (uiState.accounts.isNotEmpty()) 5 else 4
+                                listState.animateScrollToItem(heatmapIdx)
+                            }
+                        }
                 ) {
                     Column(
                         modifier = Modifier
@@ -381,12 +610,38 @@ fun AnalyticsScreen(
                     }
                 }
 
-                // Top Spending Category
+                // Top Spending Category (tap expands & scrolls directly to its ranking card)
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cardBg,
-                    border = BorderStroke(1.dp, subtleBorder),
-                    modifier = Modifier.weight(1f)
+                    border = BorderStroke(
+                        1.dp,
+                        if (topCategory != null && expandedCategoryName == topCategory.categoryName) {
+                            topCategory.color.copy(alpha = 0.42f)
+                        } else {
+                            subtleBorder
+                        }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            scaleX = topCatScale
+                            scaleY = topCatScale
+                        }
+                        .clickable(
+                            interactionSource = topCatInteraction,
+                            indication = null,
+                            enabled = topCategory != null
+                        ) {
+                            topCategory?.let { cat ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                expandedCategoryName = cat.categoryName
+                                coroutineScope.launch {
+                                    val rankingStartIdx = if (uiState.accounts.isNotEmpty()) 8 else 7
+                                    listState.animateScrollToItem(rankingStartIdx)
+                                }
+                            }
+                        }
                 ) {
                     Column(
                         modifier = Modifier
@@ -402,12 +657,19 @@ fun AnalyticsScreen(
                                     .background(badgeColor.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = topCategory?.icon ?: Icons.Default.Category,
-                                    contentDescription = null,
-                                    tint = badgeColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                if (!topCategory?.emoji.isNullOrBlank()) {
+                                    Text(
+                                        text = topCategory?.emoji.orEmpty(),
+                                        fontSize = 15.sp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = topCategory?.icon ?: Icons.Default.Category,
+                                        contentDescription = null,
+                                        tint = badgeColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -444,7 +706,7 @@ fun AnalyticsScreen(
             }
         }
 
-        // 4. Spending by Category Chart Card
+        // 5. Spending by Category Chart Card
         item(key = "analytics_donut_chart", contentType = "donut_chart") {
             Surface(
                 shape = RoundedCornerShape(22.dp),
@@ -459,47 +721,50 @@ fun AnalyticsScreen(
                         .fillMaxWidth()
                         .padding(18.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Spending by Category",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Tap a segment or chip to inspect",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = mutedText
-                            )
-                        }
+                    Column {
+                        Text(
+                            text = "Spending by Category",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Tap a segment or chip to inspect",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = mutedText
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     PaisaDonutChart(
-                        categorySpendings = uiState.categorySpendings,
-                        totalExpense = uiState.monthlyTotalExpense,
+                        categorySpendings = categorySpendings,
+                        totalExpense = expense,
                         currencySymbol = uiState.currencySymbol
                     )
                 }
             }
         }
 
-        // 5. Weekly 7-Day Spending Bar Chart Card
+        // 6. GitHub-Style Monthly Spending Heatmap Card
+        item(key = "analytics_spending_heatmap", contentType = "spending_heatmap") {
+            PaisaSpendingHeatmap(
+                monthTransactions = fullMonthTransactions,
+                selectedDateMillis = uiState.selectedDateMillis,
+                currencySymbol = uiState.currencySymbol
+            )
+        }
+
+        // 7. Weekly 7-Day Spending Bar Chart Card
         item(key = "analytics_weekly_bar", contentType = "weekly_bar") {
             PaisaWeeklyBarChart(
-                trends = uiState.weeklyDailyTrends,
+                trends = weeklyDailyTrends,
                 currencySymbol = uiState.currencySymbol,
                 modifier = Modifier.testTag("weekly_bar_chart_card")
             )
         }
 
-        // 6. Category Ranking Header
+        // 8. Category Ranking Header
         item(key = "analytics_ranking_header", contentType = "section_header") {
             Row(
                 modifier = Modifier
@@ -508,19 +773,26 @@ fun AnalyticsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Category Ranking",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Column {
+                    Text(
+                        text = "Category Ranking",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Tap any card for trend & top entries",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = mutedText
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = innerBg,
                     border = BorderStroke(1.dp, subtleBorder)
                 ) {
                     Text(
-                        text = "${uiState.categorySpendings.size} ${if (uiState.categorySpendings.size == 1) "category" else "categories"}",
+                        text = "${categorySpendings.size} ${if (categorySpendings.size == 1) "category" else "categories"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = mutedText,
                         fontWeight = FontWeight.SemiBold,
@@ -530,8 +802,8 @@ fun AnalyticsScreen(
             }
         }
 
-        // 7. Ranked Category List or Clean Empty State
-        if (uiState.categorySpendings.isEmpty()) {
+        // 9. Expandable Ranked Category Cards or Clean Empty State
+        if (categorySpendings.isEmpty()) {
             item(key = "analytics_empty_categories", contentType = "empty_state") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -561,10 +833,15 @@ fun AnalyticsScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "No category breakdown yet",
+                            text = if (activeAccountName != null) {
+                                "No spending in $activeAccountName"
+                            } else {
+                                "No category breakdown yet"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = Color.White,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -578,115 +855,103 @@ fun AnalyticsScreen(
             }
         } else {
             itemsIndexed(
-                items = uiState.categorySpendings,
+                items = categorySpendings,
                 key = { _, cat -> cat.categoryName },
                 contentType = { _, _ -> "category_ranking_card" }
             ) { index, cat ->
-                val formattedCatAmount = remember(cat.totalAmount, uiState.currencySymbol) {
-                    "${uiState.currencySymbol}${FormatCache.formatCurrencyWhole(cat.totalAmount)}"
-                }
-                Column(
+                val catMonthTx = expenseByCategoryMonth[cat.categoryName].orEmpty()
+                val isExpanded = expandedCategoryName == cat.categoryName
+                ExpandableCategoryRankingCard(
+                    rank = index + 1,
+                    category = cat,
+                    categoryTransactions = catMonthTx,
+                    accountNamesById = accountNamesById,
+                    selectedDateMillis = uiState.selectedDateMillis,
+                    currencySymbol = uiState.currencySymbol,
+                    isExpanded = isExpanded,
+                    onToggleExpand = {
+                        expandedCategoryName = if (isExpanded) null else cat.categoryName
+                    },
+                    onViewAllClick = {
+                        onViewCategoryInOverview(cat.categoryName, selectedAccountId)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountFilterChip(
+    label: String,
+    dotColor: Color,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 480f),
+        label = "account_chip_scale"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) dotColor.copy(alpha = 0.18f) else Color(0xFF131923),
+        animationSpec = tween(180),
+        label = "account_chip_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) dotColor.copy(alpha = 0.58f) else Color.White.copy(alpha = 0.10f),
+        animationSpec = tween(180),
+        label = "account_chip_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) Color.White else Color(0xFFCBD5E1),
+        animationSpec = tween(160),
+        label = "account_chip_text"
+    )
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = bgColor,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = Modifier.height(36.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(AnalyticsCardShape)
-                        .background(cardBg, AnalyticsCardShape)
-                        .border(AnalyticsCardBorder, AnalyticsCardShape)
-                        .padding(14.dp)
-                        .testTag("cat_ranking_${cat.categoryName.replace(" ", "_").lowercase()}")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "#${index + 1}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = mutedText,
-                                modifier = Modifier.width(24.dp)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(AnalyticsIconShape)
-                                    .background(cat.color.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = cat.icon,
-                                    contentDescription = cat.categoryName,
-                                    tint = cat.color,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = cat.categoryName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${cat.transactionCount} ${if (cat.transactionCount == 1) "entry" else "entries"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = mutedText
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = formattedCatAmount,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(AnalyticsBadgeShape)
-                                    .background(cat.color.copy(alpha = 0.16f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "${(cat.percentage * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = cat.color,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Sleek rounded share progress bar
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(AnalyticsProgressShape)
-                            .background(innerBg)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(cat.percentage.coerceIn(0.02f, 1f))
-                                .fillMaxHeight()
-                                .clip(AnalyticsProgressShape)
-                                .background(cat.color)
-                        )
-                    }
-                }
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) dotColor else dotColor.copy(alpha = 0.65f))
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -729,7 +994,10 @@ private fun CashFlowKpiColumn(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    fontFeatureSettings = "tnum"
+                ),
                 fontWeight = FontWeight.Bold,
                 color = valueColor,
                 maxLines = 1,

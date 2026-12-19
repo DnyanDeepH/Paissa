@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -10,12 +9,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,13 +37,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxState
@@ -427,7 +420,8 @@ fun SwipeToDeleteContainer(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val latestOnRequestDelete by rememberUpdatedState(onRequestDelete)
-    var didTickThreshold by remember { mutableStateOf(false) }
+    var didTickLeft by remember { mutableStateOf(false) }
+    var didTickRight by remember { mutableStateOf(false) }
 
     // Non-saveable state avoids SaveableStateRegistry churn on every card entering/leaving LazyColumn
     val dismissState = remember(density) {
@@ -435,7 +429,9 @@ fun SwipeToDeleteContainer(
             initialValue = SwipeToDismissBoxValue.Settled,
             density = density,
             confirmValueChange = { value ->
-                if (value == SwipeToDismissBoxValue.EndToStart) {
+                if (value == SwipeToDismissBoxValue.EndToStart ||
+                    value == SwipeToDismissBoxValue.StartToEnd
+                ) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     latestOnRequestDelete()
                 }
@@ -446,40 +442,58 @@ fun SwipeToDeleteContainer(
         )
     }
 
-    val isSwipingLeft by remember(dismissState) {
+    val activeSwipeDirection by remember(dismissState) {
         derivedStateOf {
-            dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
-                dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            when {
+                dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+                    dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart -> SwipeToDismissBoxValue.EndToStart
+                dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd ||
+                    dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd -> SwipeToDismissBoxValue.StartToEnd
+                else -> SwipeToDismissBoxValue.Settled
+            }
         }
     }
 
     val currentTarget = dismissState.targetValue
-    if (currentTarget != SwipeToDismissBoxValue.Settled || didTickThreshold) {
+    if (currentTarget != SwipeToDismissBoxValue.Settled || didTickLeft || didTickRight) {
         LaunchedEffect(currentTarget) {
-            if (currentTarget == SwipeToDismissBoxValue.EndToStart && !didTickThreshold) {
-                didTickThreshold = true
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            } else if (currentTarget == SwipeToDismissBoxValue.Settled) {
-                didTickThreshold = false
+            when (currentTarget) {
+                SwipeToDismissBoxValue.EndToStart -> {
+                    if (!didTickLeft) {
+                        didTickLeft = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    if (!didTickRight) {
+                        didTickRight = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+                SwipeToDismissBoxValue.Settled -> {
+                    didTickLeft = false
+                    didTickRight = false
+                }
             }
         }
     }
 
     SwipeToDismissBox(
         state = dismissState,
-        enableDismissFromStartToEnd = false,
+        enableDismissFromStartToEnd = true,
         enableDismissFromEndToStart = true,
         modifier = modifier.fillMaxWidth(),
         backgroundContent = {
-            if (!isSwipingLeft) return@SwipeToDismissBox
+            if (activeSwipeDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
 
+            val isArmed = dismissState.targetValue == activeSwipeDirection
             val iconScale by animateFloatAsState(
-                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.15f else 0.90f,
+                targetValue = if (isArmed) 1.15f else 0.90f,
                 animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
                 label = "swipe_delete_icon_scale"
             )
             val bgColor by animateColorAsState(
-                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                targetValue = if (isArmed) {
                     Color(0xFFFF3D57)
                 } else {
                     Color(0xFF991B2D)
@@ -487,13 +501,18 @@ fun SwipeToDeleteContainer(
                 animationSpec = tween(durationMillis = 160),
                 label = "swipe_delete_bg"
             )
+            val alignment = if (activeSwipeDirection == SwipeToDismissBoxValue.EndToStart) {
+                Alignment.CenterEnd
+            } else {
+                Alignment.CenterStart
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(SwipeCardShape)
                     .background(bgColor)
                     .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterEnd
+                contentAlignment = alignment
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -523,33 +542,27 @@ fun SwipeToDeleteContainer(
 }
 
 /**
- * Bidirectional Apple-style Swipe Container for transaction cards:
+ * Bidirectional Apple-style Swipe-to-Delete Container for transaction cards:
  * - Swipe Left (EndToStart): Coral-red glass reveal -> instant delete (paired with Undo toast pill)
- * - Swipe Right (StartToEnd): Sky-blue glass reveal -> smoothly expands inline Edit & Duplicate
- *   Liquid Glass action strip right underneath the card
+ * - Swipe Right (StartToEnd): Same coral-red glass reveal -> instant delete (paired with Undo toast pill)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeableTransactionContainer(
-    isQuickActionsOpen: Boolean,
-    onToggleQuickActions: (Boolean) -> Unit,
+    isQuickActionsOpen: Boolean = false,
+    onToggleQuickActions: (Boolean) -> Unit = {},
     onSwipeDelete: () -> Unit,
-    onEditClick: () -> Unit,
-    onDuplicateClick: () -> Unit,
+    onEditClick: () -> Unit = {},
+    onDuplicateClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val latestIsOpen by rememberUpdatedState(isQuickActionsOpen)
     val latestOnToggleQuickActions by rememberUpdatedState(onToggleQuickActions)
     val latestOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
     var didTickLeft by remember { mutableStateOf(false) }
     var didTickRight by remember { mutableStateOf(false) }
-    var quickActionsEverOpened by remember { mutableStateOf(isQuickActionsOpen) }
-    if (isQuickActionsOpen && !quickActionsEverOpened) {
-        quickActionsEverOpened = true
-    }
 
     // Non-saveable state eliminates SaveableStateRegistry registration overhead during LazyColumn scrolling
     val dismissState = remember(density) {
@@ -557,17 +570,12 @@ fun SwipeableTransactionContainer(
             initialValue = SwipeToDismissBoxValue.Settled,
             density = density,
             confirmValueChange = { value ->
-                when (value) {
-                    SwipeToDismissBoxValue.EndToStart -> {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        latestOnToggleQuickActions(false)
-                        latestOnSwipeDelete()
-                    }
-                    SwipeToDismissBoxValue.StartToEnd -> {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        latestOnToggleQuickActions(!latestIsOpen)
-                    }
-                    SwipeToDismissBoxValue.Settled -> Unit
+                if (value == SwipeToDismissBoxValue.EndToStart ||
+                    value == SwipeToDismissBoxValue.StartToEnd
+                ) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    latestOnToggleQuickActions(false)
+                    latestOnSwipeDelete()
                 }
                 // Spring back cleanly so LazyColumn animateItem handles delete removal & Undo restoration seamlessly
                 false
@@ -613,198 +621,65 @@ fun SwipeableTransactionContainer(
         }
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        SwipeToDismissBox(
-            state = dismissState,
-            enableDismissFromStartToEnd = true,
-            enableDismissFromEndToStart = true,
-            modifier = Modifier.fillMaxWidth(),
-            backgroundContent = {
-                if (activeSwipeDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = true,
+        modifier = modifier.fillMaxWidth(),
+        backgroundContent = {
+            if (activeSwipeDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
 
-                if (activeSwipeDirection == SwipeToDismissBoxValue.EndToStart) {
-                    val leftBg by animateColorAsState(
-                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
-                            Color(0xFFFF3D57)
-                        } else {
-                            Color(0xFF991B2D)
-                        },
-                        animationSpec = tween(durationMillis = 150),
-                        label = "swipe_left_bg"
-                    )
-                    val deleteScale by animateFloatAsState(
-                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1.14f else 0.90f,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-                        label = "swipe_left_scale"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(SwipeCardShape)
-                            .background(leftBg)
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = deleteScale
-                                scaleY = deleteScale
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Delete",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Delete",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
+            val isArmed = dismissState.targetValue == activeSwipeDirection
+            val deleteBg by animateColorAsState(
+                targetValue = if (isArmed) {
+                    Color(0xFFFF3D57)
                 } else {
-                    val rightBg by animateColorAsState(
-                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) {
-                            Color(0xFF0284C7)
-                        } else {
-                            Color(0xFF0C4A6E)
-                        },
-                        animationSpec = tween(durationMillis = 150),
-                        label = "swipe_right_bg"
-                    )
-                    val actionScale by animateFloatAsState(
-                        targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd) 1.14f else 0.90f,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-                        label = "swipe_right_scale"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(SwipeCardShape)
-                            .background(rightBg)
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = actionScale
-                                scaleY = actionScale
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit or Duplicate",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (isQuickActionsOpen) "Hide" else "Edit / Duplicate",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-            },
-            content = { content() }
-        )
-
-        // Smooth Inline Liquid Glass Edit & Duplicate Quick-Action Strip revealed by Swipe Right
-        // Lazily mounted only when opened so idle scrolling cards skip AnimatedVisibility Transition overhead
-        if (quickActionsEverOpened) {
-        AnimatedVisibility(
-            visible = isQuickActionsOpen,
-            enter = expandVertically(
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
-            ) + fadeIn(tween(180)),
-            exit = shrinkVertically(
-                animationSpec = tween(160, easing = FastOutSlowInEasing)
-            ) + fadeOut(tween(130))
-        ) {
-            Row(
+                    Color(0xFF991B2D)
+                },
+                animationSpec = tween(durationMillis = 150),
+                label = "swipe_delete_bg"
+            )
+            val deleteScale by animateFloatAsState(
+                targetValue = if (isArmed) 1.14f else 0.90f,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+                label = "swipe_delete_scale"
+            )
+            val alignment = if (activeSwipeDirection == SwipeToDismissBoxValue.EndToStart) {
+                Alignment.CenterEnd
+            } else {
+                Alignment.CenterStart
+            }
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, start = 4.dp, end = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .clip(SwipeCardShape)
+                    .background(deleteBg)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = alignment
             ) {
-                FrostedGlassButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleQuickActions(false)
-                        onEditClick()
-                    },
-                    accentColor = Color(0xFF0284C7),
-                    contentColor = Color.White,
-                    shape = QuickActionBtnShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = deleteScale
+                        scaleY = deleteScale
+                    }
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit entry",
-                        modifier = Modifier.size(15.dp)
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Edit",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "Delete",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-
-                FrostedGlassButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleQuickActions(false)
-                        onDuplicateClick()
-                    },
-                    accentColor = Color(0xFF059669),
-                    contentColor = Color.White,
-                    shape = QuickActionBtnShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Duplicate entry",
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Duplicate",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-
-                IconButton(
-                    onClick = { onToggleQuickActions(false) },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close quick actions",
-                        tint = Color(0xFF94A3B8),
-                        modifier = Modifier.size(16.dp)
+                        color = Color.White
                     )
                 }
             }
-        }
-        }
-    }
+        },
+        content = { content() }
+    )
 }

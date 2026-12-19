@@ -156,13 +156,16 @@ fun FloatingCalendarDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = modalBg,
             tonalElevation = 0.dp,
-            shadowElevation = 20.dp,
+            shadowElevation = 12.dp,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
             modifier = Modifier
                 .fillMaxWidth(0.92f)

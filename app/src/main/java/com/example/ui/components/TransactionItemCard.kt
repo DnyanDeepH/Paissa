@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
@@ -135,16 +136,23 @@ fun TransactionItemCard(
                 .background(badgeBg),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = when (type) {
-                    TransactionType.TRANSFER -> Icons.Default.SwapHoriz
-                    TransactionType.LENT -> Icons.Default.Person
-                    else -> categoryItem.icon
-                },
-                contentDescription = transaction.category,
-                tint = iconTint,
-                modifier = Modifier.size(21.dp)
-            )
+            if (type != TransactionType.TRANSFER && type != TransactionType.LENT && !categoryItem.emoji.isNullOrBlank()) {
+                Text(
+                    text = categoryItem.emoji,
+                    fontSize = 20.sp
+                )
+            } else {
+                Icon(
+                    imageVector = when (type) {
+                        TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+                        TransactionType.LENT -> Icons.Default.Person
+                        else -> categoryItem.icon
+                    },
+                    contentDescription = transaction.category,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))

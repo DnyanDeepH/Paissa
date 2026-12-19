@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FileDownload
@@ -108,10 +107,6 @@ fun SettingsScreen(
     onSetHapticFeedback: (Boolean) -> Unit = {},
     onSetHistoryRetentionDays: (Int) -> Unit = {},
     onSetMonthlyBackupReminder: (Boolean) -> Unit = {},
-    onAddCategory: (name: String, type: TransactionType) -> Boolean,
-    onRenameCategory: (originalKey: String, newName: String, isCustom: Boolean, type: TransactionType) -> Unit,
-    onToggleCategoryHidden: (key: String, type: TransactionType) -> Unit,
-    onDeleteCustomCategory: (name: String, type: TransactionType) -> Unit,
     onAddRecurringEntry: (String, Double, TransactionType, String, Long, Int, String) -> Unit,
     onToggleRecurringActive: (RecurringEntryEntity) -> Unit,
     onLogRecurringNow: (RecurringEntryEntity) -> Unit,
@@ -138,7 +133,6 @@ fun SettingsScreen(
 
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showDefaultAccountDialog by remember { mutableStateOf(false) }
-    var showCategoriesDialog by remember { mutableStateOf(false) }
     var showPdfDefaultsDialog by remember { mutableStateOf(false) }
     var showReminderTimeDialog by remember { mutableStateOf(false) }
     var showRecurringDialog by remember { mutableStateOf(false) }
@@ -325,15 +319,6 @@ fun SettingsScreen(
                     subtitle = "$defaultAccountName • Pre-selected for entries & widget",
                     onClick = { showDefaultAccountDialog = true },
                     testTag = "setting_default_account"
-                )
-                HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
-                SettingsActionRow(
-                    icon = Icons.Default.Category,
-                    iconTint = purpleAccent,
-                    title = "Manage Categories",
-                    subtitle = "${uiState.activeExpenseCategories.size} expense • ${uiState.activeIncomeCategories.size} income active",
-                    onClick = { showCategoriesDialog = true },
-                    testTag = "setting_manage_categories"
                 )
                 HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 16.dp))
                 val activeRecurringCount = uiState.recurringEntries.count { it.isActive }
@@ -1071,17 +1056,6 @@ fun SettingsScreen(
                 Toast.makeText(context, "$name set as default account", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { showDefaultAccountDialog = false }
-        )
-    }
-
-    if (showCategoriesDialog) {
-        ManageCategoriesDialog(
-            settings = settings,
-            onAddCategory = onAddCategory,
-            onRenameCategory = onRenameCategory,
-            onToggleHidden = onToggleCategoryHidden,
-            onDeleteCustom = onDeleteCustomCategory,
-            onDismiss = { showCategoriesDialog = false }
         )
     }
 

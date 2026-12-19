@@ -231,7 +231,8 @@ class PaisaViewModel(
                 percentage = pct,
                 color = catItem.color,
                 icon = catItem.icon,
-                transactionCount = txList.size
+                transactionCount = txList.size,
+                emoji = catItem.emoji
             )
         }.sortedByDescending { it.totalAmount }
 
@@ -487,6 +488,9 @@ class PaisaViewModel(
 
     fun setTypeFilter(filter: OverviewTypeFilter) {
         _selectedTypeFilter.value = filter
+        if (filter != OverviewTypeFilter.EXPENSE) {
+            _selectedCategoryFilter.value = null
+        }
     }
 
     fun setAccountFilter(accountId: Long?) {
@@ -1028,8 +1032,13 @@ class PaisaViewModel(
         }
     }
 
-    fun addCustomCategory(name: String, type: TransactionType): Boolean {
-        return preferencesManager?.addCustomCategory(name, type) ?: false
+    fun addCustomCategory(
+        name: String,
+        type: TransactionType,
+        emoji: String? = null,
+        colorHex: Long? = null
+    ): Boolean {
+        return preferencesManager?.addCustomCategory(name, type, emoji, colorHex) ?: false
     }
 
     fun renameCategory(originalKey: String, newName: String, isCustom: Boolean, type: TransactionType) {

@@ -561,16 +561,23 @@ private fun DeletedHistoryItemCard(
                     .background(badgeBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = when (type) {
-                        TransactionType.TRANSFER -> Icons.Default.SwapHoriz
-                        TransactionType.LENT -> Icons.Default.Person
-                        else -> categoryItem.icon
-                    },
-                    contentDescription = title,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (type != TransactionType.TRANSFER && type != TransactionType.LENT && !categoryItem.emoji.isNullOrBlank()) {
+                    Text(
+                        text = categoryItem.emoji,
+                        fontSize = 19.sp
+                    )
+                } else {
+                    Icon(
+                        imageVector = when (type) {
+                            TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+                            TransactionType.LENT -> Icons.Default.Person
+                            else -> categoryItem.icon
+                        },
+                        contentDescription = title,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(11.dp))

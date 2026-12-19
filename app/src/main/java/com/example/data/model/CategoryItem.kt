@@ -34,33 +34,40 @@ import com.example.ui.theme.CatTransport
 import java.util.Locale
 
 @Immutable
+data class CustomCategoryStyle(
+    val emoji: String? = null,
+    val colorHex: Long? = null
+)
+
+@Immutable
 data class CategoryItem(
     val name: String,
     val icon: ImageVector,
     val color: Color,
-    val type: TransactionType
+    val type: TransactionType,
+    val emoji: String? = null
 )
 
 object DefaultCategories {
     val expenseCategories = listOf(
-        CategoryItem("Food & Dining", Icons.Default.Restaurant, CatFood, TransactionType.EXPENSE),
-        CategoryItem("Groceries", Icons.Default.ShoppingCart, CatGroceries, TransactionType.EXPENSE),
-        CategoryItem("Transport", Icons.Default.DirectionsBus, CatTransport, TransactionType.EXPENSE),
-        CategoryItem("Shopping", Icons.Default.ShoppingBag, CatShopping, TransactionType.EXPENSE),
-        CategoryItem("Bills & Utilities", Icons.Default.Lightbulb, CatBills, TransactionType.EXPENSE),
-        CategoryItem("Entertainment", Icons.Default.Movie, CatEntertainment, TransactionType.EXPENSE),
-        CategoryItem("Health & Fitness", Icons.Default.FitnessCenter, CatHealth, TransactionType.EXPENSE),
-        CategoryItem("Education", Icons.Default.School, CatEducation, TransactionType.EXPENSE),
-        CategoryItem("Travel", Icons.Default.Flight, CatInvest, TransactionType.EXPENSE),
-        CategoryItem("Other Expense", Icons.Default.MoreHoriz, CatOther, TransactionType.EXPENSE),
+        CategoryItem("Food & Dining", Icons.Default.Restaurant, CatFood, TransactionType.EXPENSE, emoji = "🍜"),
+        CategoryItem("Groceries", Icons.Default.ShoppingCart, CatGroceries, TransactionType.EXPENSE, emoji = "🛒"),
+        CategoryItem("Transport", Icons.Default.DirectionsBus, CatTransport, TransactionType.EXPENSE, emoji = "🚕"),
+        CategoryItem("Shopping", Icons.Default.ShoppingBag, CatShopping, TransactionType.EXPENSE, emoji = "🛍️"),
+        CategoryItem("Bills & Utilities", Icons.Default.Lightbulb, CatBills, TransactionType.EXPENSE, emoji = "🧾"),
+        CategoryItem("Entertainment", Icons.Default.Movie, CatEntertainment, TransactionType.EXPENSE, emoji = "🎬"),
+        CategoryItem("Health & Fitness", Icons.Default.FitnessCenter, CatHealth, TransactionType.EXPENSE, emoji = "🧘"),
+        CategoryItem("Education", Icons.Default.School, CatEducation, TransactionType.EXPENSE, emoji = "📚"),
+        CategoryItem("Travel", Icons.Default.Flight, CatInvest, TransactionType.EXPENSE, emoji = "✈️"),
+        CategoryItem("Other Expense", Icons.Default.MoreHoriz, CatOther, TransactionType.EXPENSE, emoji = "📦"),
     )
 
     val incomeCategories = listOf(
-        CategoryItem("Salary", Icons.Default.Paid, CatSalary, TransactionType.INCOME),
-        CategoryItem("Freelance", Icons.Default.Work, CatTransport, TransactionType.INCOME),
-        CategoryItem("Investments", Icons.Default.AccountBalance, CatInvest, TransactionType.INCOME),
-        CategoryItem("Gifts", Icons.Default.CardGiftcard, CatEntertainment, TransactionType.INCOME),
-        CategoryItem("Other Income", Icons.Default.MonetizationOn, CatOther, TransactionType.INCOME),
+        CategoryItem("Salary", Icons.Default.Paid, CatSalary, TransactionType.INCOME, emoji = "💰"),
+        CategoryItem("Freelance", Icons.Default.Work, CatTransport, TransactionType.INCOME, emoji = "💻"),
+        CategoryItem("Investments", Icons.Default.AccountBalance, CatInvest, TransactionType.INCOME, emoji = "📈"),
+        CategoryItem("Gifts", Icons.Default.CardGiftcard, CatEntertainment, TransactionType.INCOME, emoji = "🎁"),
+        CategoryItem("Other Income", Icons.Default.MonetizationOn, CatOther, TransactionType.INCOME, emoji = "💵"),
     )
 
     private val lentDefault = CategoryItem("Gave to Person", Icons.Default.Person, CatInvest, TransactionType.LENT)
@@ -73,12 +80,39 @@ object DefaultCategories {
         putAll(incomeLookup)
     }
 
+    @Volatile
+    private var customExpenseStyles: Map<String, CustomCategoryStyle> = emptyMap()
+    @Volatile
+    private var customIncomeStyles: Map<String, CustomCategoryStyle> = emptyMap()
+
+    fun updateCustomStyles(
+        expenseStyles: Map<String, CustomCategoryStyle>,
+        incomeStyles: Map<String, CustomCategoryStyle>
+    ) {
+        customExpenseStyles = expenseStyles.mapKeys { it.key.trim().lowercase(Locale.ROOT) }
+        customIncomeStyles = incomeStyles.mapKeys { it.key.trim().lowercase(Locale.ROOT) }
+    }
+
     fun getCategory(name: String, type: TransactionType = TransactionType.EXPENSE): CategoryItem {
         if (type == TransactionType.LENT) return lentDefault
-        val key = name.lowercase(Locale.ROOT)
+        val key = name.trim().lowercase(Locale.ROOT)
         val primary = if (type == TransactionType.INCOME) incomeLookup else expenseLookup
-        return primary[key]
+        val base = primary[key]
             ?: allLookup[key]
             ?: CategoryItem(name, Icons.Default.MoreHoriz, CatOther, type)
+        val customStyle = if (type == TransactionType.INCOME) {
+            customIncomeStyles[key] ?: customExpenseStyles[key]
+        } else {
+            customExpenseStyles[key] ?: customIncomeStyles[key]
+        }
+        return if (customStyle != null) {
+            base.copy(
+                name = name,
+                emoji = customStyle.emoji?.takeIf { it.isNotBlank() } ?: base.emoji,
+                color = customStyle.colorHex?.let { Color(it) } ?: base.color
+            )
+        } else {
+            base
+        }
     }
 }
