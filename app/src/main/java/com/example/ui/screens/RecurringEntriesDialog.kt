@@ -126,7 +126,10 @@ fun RecurringEntriesDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -406,15 +409,20 @@ fun RecurringEntriesDialog(
                     }
                 } else {
                     // Recurring Entries List
+                    val accountNameById = remember(accounts) { accounts.associate { it.id to it.name } }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(entries, key = { it.id }) { item ->
+                        items(
+                            items = entries,
+                            key = { it.id },
+                            contentType = { "recurring_entry_card" }
+                        ) { item ->
                             val isIncome = item.type == TransactionType.INCOME.name
-                            val accName = accounts.firstOrNull { it.id == item.accountId }?.name ?: "Account"
+                            val accName = accountNameById[item.accountId] ?: "Account"
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = innerBg,

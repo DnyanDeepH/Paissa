@@ -86,7 +86,6 @@ import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.components.paisaLiquidGlassCardSurface
 import com.example.util.MathExpressionEvaluator
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -200,7 +199,7 @@ fun AddTransactionSheet(
     var showCategoryPickerSheet by remember { mutableStateOf(false) }
 
     val formattedEntryDate = remember(timestamp) {
-        SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(timestamp))
+        com.example.util.FormatCache.formatDayHeaderFull(timestamp)
     }
 
     // Midnight Slate Dark Mode palette + semantic per-type accents

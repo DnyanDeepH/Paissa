@@ -17,6 +17,7 @@ import com.example.settings.PaisaPreferencesManager
 import com.example.settings.PaisaSettings
 import com.example.util.BackupRestoreSummary
 import com.example.util.DataPortabilityManager
+import com.example.util.FormatCache
 import com.example.widget.PaisaWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
@@ -146,16 +146,15 @@ class PaisaViewModel(
         val month = cal.get(Calendar.MONTH) + 1
         val isDayFiltered = cal.get(Calendar.MILLISECOND) == 1
         val monthYearKey = String.format(Locale.US, "%04d-%02d", year, month)
-        val displayFormat = if (isDayFiltered) {
-            SimpleDateFormat("d MMM yyyy", Locale.getDefault())
+        val monthDisplayName = if (isDayFiltered) {
+            FormatCache.formatDayMonthYear(cal.timeInMillis)
         } else {
-            SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+            FormatCache.formatMonthYear(cal.timeInMillis)
         }
-        val monthDisplayName = displayFormat.format(cal.time)
 
         // Period boundary millis (Specific Day if filtered by day, otherwise Entire Month)
-        val startCal = Calendar.getInstance().apply {
-            time = cal.time
+        val scratchCal = Calendar.getInstance().apply {
+            timeInMillis = cal.timeInMillis
             if (!isDayFiltered) {
                 set(Calendar.DAY_OF_MONTH, 1)
             }
@@ -164,8 +163,9 @@ class PaisaViewModel(
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val endCal = Calendar.getInstance().apply {
-            time = cal.time
+        val startMonthMillis = scratchCal.timeInMillis
+        scratchCal.apply {
+            timeInMillis = cal.timeInMillis
             if (!isDayFiltered) {
                 set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
             }
@@ -174,52 +174,109 @@ class PaisaViewModel(
             set(Calendar.SECOND, 59)
             set(Calendar.MILLISECOND, 999)
         }
-        val startMonthMillis = startCal.timeInMillis
-        val endMonthMillis = endCal.timeInMillis
+        val endMonthMillis = scratchCal.timeInMillis
 
-        // Compute balances for each account
-        val accountsWithBalance = accounts.map { account ->
-            val accountId = account.id
-            var balance = account.initialBalance
-            for (tx in allTx) {
-                if (tx.accountId == accountId) {
-                    when (tx.type) {
-                        TransactionType.INCOME.name -> balance += tx.amount
-                        TransactionType.EXPENSE.name -> balance -= tx.amount
-                        TransactionType.TRANSFER.name -> balance -= tx.amount
-                        TransactionType.LENT.name -> {
-                            if (tx.category.equals("Got from Person", ignoreCase = true)) {
-                                balance += tx.amount
-                            } else {
-                                balance -= tx.amount
-                            }
-                        }
-                    }
-                }
-                if (tx.toAccountId == accountId && tx.type == TransactionType.TRANSFER.name) {
-                    balance += tx.amount
-                }
-            }
-            AccountWithBalance(account, balance)
+        // Prepare today & 7-day trend boundaries using the same Calendar instance
+        val nowMs = System.currentTimeMillis()
+        scratchCal.timeInMillis = nowMs
+        val todayYear = scratchCal.get(Calendar.YEAR)
+        val todayDayOfYear = scratchCal.get(Calendar.DAY_OF_YEAR)
+        scratchCal.set(Calendar.HOUR_OF_DAY, 0)
+        scratchCal.set(Calendar.MINUTE, 0)
+        scratchCal.set(Calendar.SECOND, 0)
+        scratchCal.set(Calendar.MILLISECOND, 0)
+        val todayStartMillis = scratchCal.timeInMillis
+        val todayEndMillis = todayStartMillis + 86400000L - 1L
+
+        val dayStarts = LongArray(7)
+        val dayLabels = Array(7) { "" }
+        val dayIsToday = BooleanArray(7)
+        val dayTotals = DoubleArray(7)
+        for (idx in 0 until 7) {
+            val daysBack = 6 - idx
+            scratchCal.timeInMillis = cal.timeInMillis
+            scratchCal.add(Calendar.DAY_OF_YEAR, -daysBack)
+            scratchCal.set(Calendar.HOUR_OF_DAY, 0)
+            scratchCal.set(Calendar.MINUTE, 0)
+            scratchCal.set(Calendar.SECOND, 0)
+            scratchCal.set(Calendar.MILLISECOND, 0)
+            val dStart = scratchCal.timeInMillis
+            dayStarts[idx] = dStart
+            dayLabels[idx] = FormatCache.formatDayOfWeekShort(dStart)
+            dayIsToday[idx] = scratchCal.get(Calendar.DAY_OF_YEAR) == todayDayOfYear &&
+                scratchCal.get(Calendar.YEAR) == todayYear
         }
+        val trendStartMs = dayStarts[0]
+        val trendEndMs = dayStarts[6] + 86400000L - 1L
 
-        val totalNetWorth = accountsWithBalance.sumOf { it.calculatedBalance }
-
-        // Filter transactions for the selected month
-        val currentMonthTx = allTx.filter { it.timestamp in startMonthMillis..endMonthMillis }
-
+        // Single-pass aggregation for account balances, period transactions, today's spend, and 7-day trends
+        val balanceDeltaByAccount = HashMap<Long, Double>(accounts.size.coerceAtLeast(4))
+        val currentMonthTx = ArrayList<TransactionEntity>()
+        val expenseTx = ArrayList<TransactionEntity>()
         var monthlyIncome = 0.0
         var monthlyExpense = 0.0
-        for (tx in currentMonthTx) {
-            when (tx.type) {
-                TransactionType.INCOME.name -> monthlyIncome += tx.amount
-                TransactionType.EXPENSE.name -> monthlyExpense += tx.amount
+        var todaySpend = 0.0
+
+        for (tx in allTx) {
+            val amount = tx.amount
+            val type = tx.type
+            val ts = tx.timestamp
+
+            // Account balance delta (O(1) per transaction instead of O(accounts * tx))
+            val accId = tx.accountId
+            when (type) {
+                TransactionType.INCOME.name -> {
+                    balanceDeltaByAccount[accId] = (balanceDeltaByAccount[accId] ?: 0.0) + amount
+                }
+                TransactionType.EXPENSE.name -> {
+                    balanceDeltaByAccount[accId] = (balanceDeltaByAccount[accId] ?: 0.0) - amount
+                }
+                TransactionType.TRANSFER.name -> {
+                    balanceDeltaByAccount[accId] = (balanceDeltaByAccount[accId] ?: 0.0) - amount
+                    val toId = tx.toAccountId
+                    if (toId != null) {
+                        balanceDeltaByAccount[toId] = (balanceDeltaByAccount[toId] ?: 0.0) + amount
+                    }
+                }
+                TransactionType.LENT.name -> {
+                    val signed = if (tx.category.equals("Got from Person", ignoreCase = true)) amount else -amount
+                    balanceDeltaByAccount[accId] = (balanceDeltaByAccount[accId] ?: 0.0) + signed
+                }
+            }
+
+            // Selected period bucket
+            if (ts in startMonthMillis..endMonthMillis) {
+                currentMonthTx.add(tx)
+                if (type == TransactionType.INCOME.name) {
+                    monthlyIncome += amount
+                } else if (type == TransactionType.EXPENSE.name) {
+                    monthlyExpense += amount
+                    expenseTx.add(tx)
+                }
+            }
+
+            // Today & 7-day trend buckets (expenses only)
+            if (type == TransactionType.EXPENSE.name) {
+                if (ts in todayStartMillis..todayEndMillis) {
+                    todaySpend += amount
+                }
+                if (ts in trendStartMs..trendEndMs) {
+                    var bucketIdx = 0
+                    while (bucketIdx < 6 && ts >= dayStarts[bucketIdx + 1]) {
+                        bucketIdx++
+                    }
+                    dayTotals[bucketIdx] += amount
+                }
             }
         }
+
+        val accountsWithBalance = accounts.map { account ->
+            AccountWithBalance(account, account.initialBalance + (balanceDeltaByAccount[account.id] ?: 0.0))
+        }
+        val totalNetWorth = accountsWithBalance.sumOf { it.calculatedBalance }
         val monthlyNetSavings = monthlyIncome - monthlyExpense
 
         // Category breakdown for monthly expenses
-        val expenseTx = currentMonthTx.filter { it.type == TransactionType.EXPENSE.name }
         val categoryGrouped = expenseTx.groupBy { it.category }
         val categorySpendings = categoryGrouped.map { (catName, txList) ->
             val totalCatSpend = txList.sumOf { it.amount }
@@ -236,47 +293,12 @@ class PaisaViewModel(
             )
         }.sortedByDescending { it.totalAmount }
 
-        // Last 7 days spending trends for weekly bar chart + exact Today's Spend
-        val weeklyTrends = mutableListOf<DailySpending>()
-        val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
-        val todayCal = Calendar.getInstance()
-        val todayStartMillis = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val todayEndMillis = todayStartMillis + 86400000L - 1L
-        val todaySpend = allTx.filter {
-            it.type == TransactionType.EXPENSE.name && it.timestamp in todayStartMillis..todayEndMillis
-        }.sumOf { it.amount }
-
-        for (i in 6 downTo 0) {
-            val dCal = Calendar.getInstance().apply {
-                time = cal.time
-                add(Calendar.DAY_OF_YEAR, -i)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val dStart = dCal.timeInMillis
-            val dEnd = dStart + 86400000L - 1L
-            val dayLabel = dayFormat.format(dCal.time)
-            val isToday = dCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) &&
-                    dCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR)
-
-            val dayTotal = allTx.filter {
-                it.type == TransactionType.EXPENSE.name && it.timestamp in dStart..dEnd
-            }.sumOf { it.amount }
-
-            weeklyTrends.add(
-                DailySpending(
-                    dayLabel = dayLabel,
-                    dateEpoch = dStart,
-                    amount = dayTotal,
-                    isToday = isToday
-                )
+        val weeklyTrends = List(7) { idx ->
+            DailySpending(
+                dayLabel = dayLabels[idx],
+                dateEpoch = dayStarts[idx],
+                amount = dayTotals[idx],
+                isToday = dayIsToday[idx]
             )
         }
 

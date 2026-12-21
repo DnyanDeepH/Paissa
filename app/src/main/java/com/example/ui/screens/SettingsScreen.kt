@@ -1135,7 +1135,10 @@ fun SettingsScreen(
     if (showClearConfirmDialog) {
         Dialog(
             onDismissRequest = { showClearConfirmDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),

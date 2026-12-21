@@ -76,9 +76,9 @@ import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.CategorySpending
 import com.example.ui.viewmodel.DailySpending
 import com.example.ui.viewmodel.PaisaUiState
+import com.example.util.FormatCache
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -157,7 +157,7 @@ fun AnalyticsScreen(
     // Full calendar-month subset so Heatmap & Category Sparklines always display the entire month
     // even when a specific single day is picked from the calendar dialog.
     val fullMonthTransactions = remember(scopedAllTx, uiState.selectedDateMillis) {
-        val startCal = Calendar.getInstance().apply {
+        val cal = Calendar.getInstance().apply {
             timeInMillis = uiState.selectedDateMillis
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
@@ -165,16 +165,13 @@ fun AnalyticsScreen(
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val endCal = Calendar.getInstance().apply {
-            timeInMillis = startCal.timeInMillis
-            set(Calendar.DAY_OF_MONTH, startCal.getActualMaximum(Calendar.DAY_OF_MONTH))
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }
-        val startMs = startCal.timeInMillis
-        val endMs = endCal.timeInMillis
+        val startMs = cal.timeInMillis
+        cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+        cal.set(Calendar.HOUR_OF_DAY, 23)
+        cal.set(Calendar.MINUTE, 59)
+        cal.set(Calendar.SECOND, 59)
+        cal.set(Calendar.MILLISECOND, 999)
+        val endMs = cal.timeInMillis
         scopedAllTx.filter { it.timestamp in startMs..endMs }
     }
 
@@ -220,30 +217,43 @@ fun AnalyticsScreen(
         if (selectedAccountId == null) {
             uiState.weeklyDailyTrends
         } else {
-            val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
-            val todayCal = Calendar.getInstance()
-            val anchorCal = Calendar.getInstance().apply { timeInMillis = uiState.selectedDateMillis }
-            (6 downTo 0).map { i ->
-                val dCal = Calendar.getInstance().apply {
-                    time = anchorCal.time
-                    add(Calendar.DAY_OF_YEAR, -i)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
+            val cal = Calendar.getInstance()
+            val todayYear = cal.get(Calendar.YEAR)
+            val todayDayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+            val dayStarts = LongArray(7)
+            val dayLabels = Array(7) { "" }
+            val dayIsToday = BooleanArray(7)
+            val dayTotals = DoubleArray(7)
+            for (idx in 0 until 7) {
+                cal.timeInMillis = uiState.selectedDateMillis
+                cal.add(Calendar.DAY_OF_YEAR, -(6 - idx))
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                val dStart = cal.timeInMillis
+                dayStarts[idx] = dStart
+                dayLabels[idx] = FormatCache.formatDayOfWeekShort(dStart)
+                dayIsToday[idx] = cal.get(Calendar.DAY_OF_YEAR) == todayDayOfYear &&
+                    cal.get(Calendar.YEAR) == todayYear
+            }
+            val startRange = dayStarts[0]
+            val endRange = dayStarts[6] + 86_400_000L - 1L
+            for (tx in scopedAllTx) {
+                if (tx.type == TransactionType.EXPENSE.name && tx.timestamp in startRange..endRange) {
+                    var bIdx = 0
+                    while (bIdx < 6 && tx.timestamp >= dayStarts[bIdx + 1]) {
+                        bIdx++
+                    }
+                    dayTotals[bIdx] += tx.amount
                 }
-                val dStart = dCal.timeInMillis
-                val dEnd = dStart + 86_400_000L - 1L
-                val isToday = dCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) &&
-                    dCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR)
-                val dayTotal = scopedAllTx.filter {
-                    it.type == TransactionType.EXPENSE.name && it.timestamp in dStart..dEnd
-                }.sumOf { it.amount }
+            }
+            List(7) { idx ->
                 DailySpending(
-                    dayLabel = dayFormat.format(dCal.time),
-                    dateEpoch = dStart,
-                    amount = dayTotal,
-                    isToday = isToday
+                    dayLabel = dayLabels[idx],
+                    dateEpoch = dayStarts[idx],
+                    amount = dayTotals[idx],
+                    isToday = dayIsToday[idx]
                 )
             }
         }
@@ -268,14 +278,16 @@ fun AnalyticsScreen(
         } else if (uiState.isSpecificDayFiltered) {
             expense
         } else {
-            val nowCal = Calendar.getInstance()
-            val selectedCal = Calendar.getInstance().apply { timeInMillis = uiState.selectedDateMillis }
-            val isSameMonth = nowCal.get(Calendar.YEAR) == selectedCal.get(Calendar.YEAR) &&
-                nowCal.get(Calendar.MONTH) == selectedCal.get(Calendar.MONTH)
+            val cal = Calendar.getInstance()
+            val nowYear = cal.get(Calendar.YEAR)
+            val nowMonth = cal.get(Calendar.MONTH)
+            val nowDay = cal.get(Calendar.DAY_OF_MONTH)
+            cal.timeInMillis = uiState.selectedDateMillis
+            val isSameMonth = nowYear == cal.get(Calendar.YEAR) && nowMonth == cal.get(Calendar.MONTH)
             val days = if (isSameMonth) {
-                nowCal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+                nowDay.coerceAtLeast(1)
             } else {
-                selectedCal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+                cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
             }
             expense / days
         }
@@ -321,7 +333,7 @@ fun AnalyticsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    item(key = "acc_chip_all") {
+                    item(key = "acc_chip_all", contentType = "account_filter_chip") {
                         AccountFilterChip(
                             label = "All Accounts",
                             dotColor = skyAccent,
@@ -337,7 +349,8 @@ fun AnalyticsScreen(
                     }
                     items(
                         items = uiState.accounts,
-                        key = { "acc_chip_${it.account.id}" }
+                        key = { "acc_chip_${it.account.id}" },
+                        contentType = { "account_filter_chip" }
                     ) { accWithBalance ->
                         val acc = accWithBalance.account
                         val dotColor = when {

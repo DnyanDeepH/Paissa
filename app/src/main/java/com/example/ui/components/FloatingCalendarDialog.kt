@@ -262,7 +262,8 @@ fun FloatingCalendarDialog(
                         ) {
                             items(
                                 items = yearsList,
-                                key = { it }
+                                key = { it },
+                                contentType = { "year_chip" }
                             ) { yearItem ->
                                 val isSelectedYear = yearItem == displayedYear
                                 Surface(
@@ -307,7 +308,8 @@ fun FloatingCalendarDialog(
                         ) {
                             itemsIndexed(
                                 items = shortMonths,
-                                key = { index, _ -> index }
+                                key = { index, _ -> index },
+                                contentType = { _, _ -> "month_chip" }
                             ) { mIdx, monthName ->
                                 val isSelectedMonth = mIdx == displayedMonth
                                 Surface(

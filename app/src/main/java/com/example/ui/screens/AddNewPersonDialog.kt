@@ -70,7 +70,7 @@ import com.example.ui.components.LiquidGlassCircleIconButton
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.components.paisaLiquidGlassCardSurface
-import java.text.SimpleDateFormat
+import com.example.util.FormatCache
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -95,7 +95,7 @@ fun AddNewPersonDialog(
     var timestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
     val formattedEntryDate = remember(timestamp) {
-        SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(timestamp))
+        FormatCache.formatDayHeaderFull(timestamp)
     }
 
     val quickAmounts = listOf(

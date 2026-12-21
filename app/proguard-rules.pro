@@ -19,3 +19,20 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Preserve Room database, entities, DAOs, and generated implementations
+-keep class com.example.data.local.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+
+# Preserve manifest-registered Activities, Home Screen Widget Provider, and BroadcastReceivers
+-keep class com.example.MainActivity { *; }
+-keep class com.example.widget.** { *; }
+-keep class com.example.reminder.** { *; }
+
+# Preserve ViewModel and Factory classes created via ViewModelProvider
+-keep class * extends androidx.lifecycle.ViewModel { *; }
+-keep class com.example.ui.viewmodel.PaisaViewModelFactory { *; }
+
+# Preserve BiometricPrompt callbacks and FragmentActivity compatibility
+-keep class androidx.biometric.** { *; }
+

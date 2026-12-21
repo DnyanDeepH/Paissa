@@ -57,9 +57,7 @@ import com.example.data.local.entity.TransactionEntity
 import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
 import com.example.util.FormatCache
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Locale
 
 private val HeatmapCardShape = RoundedCornerShape(22.dp)
 private val HeatmapTileShape = RoundedCornerShape(7.dp)
@@ -114,10 +112,9 @@ fun PaisaSpendingHeatmap(
         val year = monthCal.get(Calendar.YEAR)
         val monthZeroBased = monthCal.get(Calendar.MONTH)
         val daysInMonth = monthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val monthShortFmt = SimpleDateFormat("MMM", Locale.getDefault())
-        val monthShort = monthShortFmt.format(monthCal.time)
-        val monthYearLabel = SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(monthCal.time)
-        val dayTitleFmt = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
+        val monthStartMs = monthCal.timeInMillis
+        val monthShort = FormatCache.formatMonthShort(monthStartMs)
+        val monthYearLabel = FormatCache.formatMonthYearShort(monthStartMs)
 
         // Monday = 0, Tuesday = 1, ..., Sunday = 6
         val firstDayOfWeek = monthCal.get(Calendar.DAY_OF_WEEK)
@@ -130,42 +127,49 @@ fun PaisaSpendingHeatmap(
         val isFutureMonth = year > todayCal.get(Calendar.YEAR) ||
             (year == todayCal.get(Calendar.YEAR) && monthZeroBased > todayCal.get(Calendar.MONTH))
 
-        val expenseTx = monthTransactions.filter { it.type == TransactionType.EXPENSE.name }
         val byDay = HashMap<Int, MutableList<TransactionEntity>>()
-        val tempCal = Calendar.getInstance()
-        for (tx in expenseTx) {
-            tempCal.timeInMillis = tx.timestamp
-            if (tempCal.get(Calendar.YEAR) == year && tempCal.get(Calendar.MONTH) == monthZeroBased) {
-                val dom = tempCal.get(Calendar.DAY_OF_MONTH)
+        val reusableCal = todayCal
+        for (tx in monthTransactions) {
+            if (tx.type != TransactionType.EXPENSE.name) continue
+            reusableCal.timeInMillis = tx.timestamp
+            if (reusableCal.get(Calendar.YEAR) == year && reusableCal.get(Calendar.MONTH) == monthZeroBased) {
+                val dom = reusableCal.get(Calendar.DAY_OF_MONTH)
                 byDay.getOrPut(dom) { mutableListOf() }.add(tx)
             }
         }
 
         val days = (1..daysInMonth).map { dom ->
             val dayTx = byDay[dom].orEmpty()
-            val total = dayTx.sumOf { it.amount }
-            val topEntry = dayTx.groupBy { it.category }
-                .mapValues { (_, list) -> list.sumOf { it.amount } }
-                .maxByOrNull { it.value }
-            val topCatColor = topEntry?.key?.let { catName ->
+            var total = 0.0
+            var topCatName: String? = null
+            var topCatAmount = 0.0
+            if (dayTx.isNotEmpty()) {
+                val catTotals = HashMap<String, Double>()
+                for (tx in dayTx) {
+                    total += tx.amount
+                    val next = (catTotals[tx.category] ?: 0.0) + tx.amount
+                    catTotals[tx.category] = next
+                    if (next > topCatAmount) {
+                        topCatAmount = next
+                        topCatName = tx.category
+                    }
+                }
+            }
+            val topCatColor = topCatName?.let { catName ->
                 DefaultCategories.getCategory(catName, TransactionType.EXPENSE).color
             }
-            val dCal = Calendar.getInstance().apply {
-                set(Calendar.YEAR, year)
-                set(Calendar.MONTH, monthZeroBased)
-                set(Calendar.DAY_OF_MONTH, dom)
-            }
+            reusableCal.set(year, monthZeroBased, dom, 12, 0, 0)
             val isFuture = isFutureMonth || (isCurrentMonth && dom > todayDay)
             HeatmapDayData(
                 dayOfMonth = dom,
                 totalSpend = total,
                 entryCount = dayTx.size,
-                topCategory = topEntry?.key,
-                topCategoryAmount = topEntry?.value ?: 0.0,
+                topCategory = topCatName,
+                topCategoryAmount = topCatAmount,
                 topCategoryColor = topCatColor,
                 isToday = isCurrentMonth && dom == todayDay,
                 isFuture = isFuture,
-                dateLabel = dayTitleFmt.format(dCal.time)
+                dateLabel = FormatCache.formatDayHeaderShort(reusableCal.timeInMillis)
             )
         }
 

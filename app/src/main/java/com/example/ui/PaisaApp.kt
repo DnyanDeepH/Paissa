@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -82,9 +84,8 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.viewmodel.OverviewTypeFilter
 import com.example.ui.viewmodel.PaisaTab
 import com.example.ui.viewmodel.PaisaViewModel
+import com.example.util.FormatCache
 import com.example.util.PaisaHapticFeedback
-import java.text.NumberFormat
-import java.util.Locale
 
 @Composable
 fun PaisaApp(
@@ -111,11 +112,8 @@ fun PaisaApp(
         }
     }
 
-    val currencyFormatter = remember {
-        NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = 2
-            minimumFractionDigits = 0
-        }
+    val accountEntities = remember(uiState.accounts) {
+        uiState.accounts.map { it.account }
     }
 
     val (topBarTitle, topBarSubtitle) = when (uiState.currentTab) {
@@ -193,15 +191,24 @@ fun PaisaApp(
                 AnimatedContent(
                     targetState = uiState.currentTab,
                     transitionSpec = {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        val enterOffset = { fullWidth: Int ->
+                            if (forward) (fullWidth * 0.045f).toInt() else -(fullWidth * 0.045f).toInt()
+                        }
+                        val exitOffset = { fullWidth: Int ->
+                            if (forward) -(fullWidth * 0.03f).toInt() else (fullWidth * 0.03f).toInt()
+                        }
                         (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(240, easing = FastOutSlowInEasing), enterOffset) +
                             scaleIn(
-                                initialScale = 0.972f,
-                                animationSpec = tween(230, easing = FastOutSlowInEasing)
+                                initialScale = 0.982f,
+                                animationSpec = tween(240, easing = FastOutSlowInEasing)
                             )) togetherWith
                             (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(tween(180, easing = FastOutSlowInEasing), exitOffset) +
                                 scaleOut(
-                                    targetScale = 0.988f,
-                                    animationSpec = tween(140, easing = FastOutSlowInEasing)
+                                    targetScale = 0.99f,
+                                    animationSpec = tween(160, easing = FastOutSlowInEasing)
                                 ))
                     },
                     label = "tab_depth_transition",
@@ -277,65 +284,84 @@ fun PaisaApp(
                         }
 
                 PaisaTab.ACCOUNTS -> {
-                    if (uiState.showSettingsScreen) {
-                        SettingsScreen(
-                            uiState = uiState,
-                            lockConfig = lockConfig,
-                            onBack = { viewModel.closeSettingsScreen() },
-                            onSetPin = { pin ->
-                                appLockManager?.setPin(pin)
-                                onSecurityChanged()
-                            },
-                            onToggleAppLock = { enabled ->
-                                appLockManager?.setAppLockEnabled(enabled)
-                                onSecurityChanged()
-                            },
-                            onToggleBiometric = { enabled ->
-                                appLockManager?.setBiometricEnabled(enabled)
-                                onSecurityChanged()
-                            },
-                            onLockNow = onLockNow,
-                            onSetAutoLockDelay = { viewModel.setAutoLockDelaySeconds(it) },
-                            onSetHideBalances = { viewModel.setHideBalances(it) },
-                            onSetDefaultAccount = { viewModel.setDefaultAccountId(it) },
-                            onSetDailyReminder = { enabled, hour, minute ->
-                                viewModel.setDailyReminder(enabled, hour, minute)
-                            },
-                            onSetPdfDefaults = { holder, currency, dateFmt ->
-                                viewModel.setPdfDefaults(holder, currency, dateFmt)
-                            },
-                            onSetHapticFeedback = { enabled ->
-                                hardwareHaptic.isEnabled = enabled
-                                viewModel.setHapticFeedbackEnabled(enabled)
-                                if (enabled) {
-                                    hardwareHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            },
-                            onSetHistoryRetentionDays = { viewModel.setHistoryRetentionDays(it) },
-                            onSetMonthlyBackupReminder = { viewModel.setMonthlyBackupReminder(it) },
-                            onAddRecurringEntry = { title, amount, type, cat, accId, day, note ->
-                                viewModel.addRecurringEntry(title, amount, type, cat, accId, day, note)
-                            },
-                            onToggleRecurringActive = { viewModel.toggleRecurringEntryActive(it) },
-                            onLogRecurringNow = { viewModel.logRecurringEntryNow(it) },
-                            onDeleteRecurringEntry = { viewModel.deleteRecurringEntry(it) },
-                            onExportBackupJson = { uri, cb -> viewModel.exportBackupJson(uri, cb) },
-                            onImportBackupJson = { uri, cb -> viewModel.importBackupJson(uri, cb) },
-                            onExportCsv = { uri, cb -> viewModel.exportCsv(uri, cb) },
-                            onRestoreDeletedTransaction = { viewModel.restoreDeletedTransaction(it) },
-                            onPermanentlyDeleteHistoryItem = { viewModel.permanentlyDeleteHistoryItem(it) },
-                            onClearDeletedHistory = { viewModel.clearDeletedHistory() },
-                            onClearAllData = { viewModel.clearAllData() }
-                        )
-                    } else {
-                        AccountsScreen(
-                            uiState = uiState,
-                            lockConfig = lockConfig,
-                            onOpenSettingsClick = { viewModel.openSettingsScreen() },
-                            onAddAccountClick = { viewModel.openAddAccountDialog() },
-                            onEditAccount = { viewModel.openAddAccountDialog(it) },
-                            onDeleteAccount = { viewModel.deleteAccount(it) }
-                        )
+                    AnimatedContent(
+                        targetState = uiState.showSettingsScreen,
+                        transitionSpec = {
+                            if (targetState) {
+                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { (it * 0.18f).toInt() }) togetherWith
+                                    (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                        slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -(it * 0.08f).toInt() })
+                            } else {
+                                (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -(it * 0.08f).toInt() }) togetherWith
+                                    (fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                                        slideOutHorizontally(tween(230, easing = FastOutSlowInEasing)) { (it * 0.18f).toInt() })
+                            }
+                        },
+                        label = "accounts_settings_slide",
+                        modifier = Modifier.fillMaxSize()
+                    ) { showSettings ->
+                        if (showSettings) {
+                            SettingsScreen(
+                                uiState = uiState,
+                                lockConfig = lockConfig,
+                                onBack = { viewModel.closeSettingsScreen() },
+                                onSetPin = { pin ->
+                                    appLockManager?.setPin(pin)
+                                    onSecurityChanged()
+                                },
+                                onToggleAppLock = { enabled ->
+                                    appLockManager?.setAppLockEnabled(enabled)
+                                    onSecurityChanged()
+                                },
+                                onToggleBiometric = { enabled ->
+                                    appLockManager?.setBiometricEnabled(enabled)
+                                    onSecurityChanged()
+                                },
+                                onLockNow = onLockNow,
+                                onSetAutoLockDelay = { viewModel.setAutoLockDelaySeconds(it) },
+                                onSetHideBalances = { viewModel.setHideBalances(it) },
+                                onSetDefaultAccount = { viewModel.setDefaultAccountId(it) },
+                                onSetDailyReminder = { enabled, hour, minute ->
+                                    viewModel.setDailyReminder(enabled, hour, minute)
+                                },
+                                onSetPdfDefaults = { holder, currency, dateFmt ->
+                                    viewModel.setPdfDefaults(holder, currency, dateFmt)
+                                },
+                                onSetHapticFeedback = { enabled ->
+                                    hardwareHaptic.isEnabled = enabled
+                                    viewModel.setHapticFeedbackEnabled(enabled)
+                                    if (enabled) {
+                                        hardwareHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                onSetHistoryRetentionDays = { viewModel.setHistoryRetentionDays(it) },
+                                onSetMonthlyBackupReminder = { viewModel.setMonthlyBackupReminder(it) },
+                                onAddRecurringEntry = { title, amount, type, cat, accId, day, note ->
+                                    viewModel.addRecurringEntry(title, amount, type, cat, accId, day, note)
+                                },
+                                onToggleRecurringActive = { viewModel.toggleRecurringEntryActive(it) },
+                                onLogRecurringNow = { viewModel.logRecurringEntryNow(it) },
+                                onDeleteRecurringEntry = { viewModel.deleteRecurringEntry(it) },
+                                onExportBackupJson = { uri, cb -> viewModel.exportBackupJson(uri, cb) },
+                                onImportBackupJson = { uri, cb -> viewModel.importBackupJson(uri, cb) },
+                                onExportCsv = { uri, cb -> viewModel.exportCsv(uri, cb) },
+                                onRestoreDeletedTransaction = { viewModel.restoreDeletedTransaction(it) },
+                                onPermanentlyDeleteHistoryItem = { viewModel.permanentlyDeleteHistoryItem(it) },
+                                onClearDeletedHistory = { viewModel.clearDeletedHistory() },
+                                onClearAllData = { viewModel.clearAllData() }
+                            )
+                        } else {
+                            AccountsScreen(
+                                uiState = uiState,
+                                lockConfig = lockConfig,
+                                onOpenSettingsClick = { viewModel.openSettingsScreen() },
+                                onAddAccountClick = { viewModel.openAddAccountDialog() },
+                                onEditAccount = { viewModel.openAddAccountDialog(it) },
+                                onDeleteAccount = { viewModel.deleteAccount(it) }
+                            )
+                        }
                     }
                 }
             }
@@ -355,7 +381,7 @@ fun PaisaApp(
         // Modals & Sheets
         if (uiState.showAddTransactionSheet) {
             AddTransactionSheet(
-                accounts = uiState.accounts.map { it.account },
+                accounts = accountEntities,
                 editingTransaction = uiState.editingTransaction,
                 currencySymbol = uiState.currencySymbol,
                 defaultAccountId = uiState.defaultAccountId,
@@ -391,7 +417,7 @@ fun PaisaApp(
             val editingPersonTx = uiState.editingPersonTransaction
             AddMoneyToPersonDialog(
                 personName = uiState.personForAddingMoney!!,
-                accounts = uiState.accounts.map { it.account },
+                accounts = accountEntities,
                 initialIsYouGot = uiState.isPersonMoneyGotMode,
                 editingTransaction = editingPersonTx,
                 currencySymbol = uiState.currencySymbol,
@@ -413,7 +439,7 @@ fun PaisaApp(
 
         if (uiState.showAddNewPersonDialog) {
             AddNewPersonDialog(
-                accounts = uiState.accounts.map { it.account },
+                accounts = accountEntities,
                 currencySymbol = uiState.currencySymbol,
                 onDismiss = { viewModel.closeAddNewPersonDialog() },
                 onConfirm = { name, amount, accountId, note, isYouGot, timestamp ->
@@ -518,7 +544,7 @@ fun PaisaApp(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Text(
-                            text = "Are you sure you want to delete this $typeDesc of ${uiState.currencySymbol}${currencyFormatter.format(tx.amount)}? This action cannot be undone.",
+                            text = "Are you sure you want to delete this $typeDesc of ${uiState.currencySymbol}${FormatCache.formatCurrency(tx.amount)}? This action cannot be undone.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(0xFFCBD5E1)
                         )

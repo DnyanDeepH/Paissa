@@ -43,8 +43,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -254,31 +252,12 @@ fun OverviewScreen(
                     verticalAlignment = Alignment.Top
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Total Balance",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = mutedText,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            IconButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleHideBalances()
-                                },
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .testTag("toggle_hide_balances_btn")
-                            ) {
-                                Icon(
-                                    imageVector = if (uiState.hideBalances) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (uiState.hideBalances) "Show Balances" else "Hide Balances",
-                                    tint = mutedText,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = "Total Balance",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = mutedText,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
                         PrivacyRevealText(
                             visibleText = "${uiState.currencySymbol} $formattedTotalWorth",
@@ -922,15 +901,14 @@ private data class TransactionDateGroup(
 private fun groupTransactionsByDate(transactions: List<TransactionEntity>): List<TransactionDateGroup> {
     if (transactions.isEmpty()) return emptyList()
 
-    val todayCal = Calendar.getInstance()
-    val todayYear = todayCal.get(Calendar.YEAR)
-    val todayDayOfYear = todayCal.get(Calendar.DAY_OF_YEAR)
-
-    val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-    val yesterdayYear = yesterdayCal.get(Calendar.YEAR)
-    val yesterdayDayOfYear = yesterdayCal.get(Calendar.DAY_OF_YEAR)
-
     val cal = Calendar.getInstance()
+    val todayYear = cal.get(Calendar.YEAR)
+    val todayDayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+
+    cal.add(Calendar.DAY_OF_YEAR, -1)
+    val yesterdayYear = cal.get(Calendar.YEAR)
+    val yesterdayDayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+
     val orderedMap = LinkedHashMap<Int, MutableList<TransactionEntity>>()
     val labels = HashMap<Int, Pair<String, Boolean>>()
 

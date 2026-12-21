@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -60,10 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.TransactionEntity
 import com.example.ui.viewmodel.CategorySpending
 import com.example.util.FormatCache
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 private val RankingCardShape = RoundedCornerShape(18.dp)
 private val RankingIconShape = RoundedCornerShape(11.dp)
@@ -112,37 +110,36 @@ fun ExpandableCategoryRankingCard(
         "$currencySymbol${FormatCache.formatCurrencyWhole(category.totalAmount)}"
     }
 
-    val topEntries = remember(categoryTransactions) {
-        categoryTransactions
+    val topEntries = remember(isExpanded, categoryTransactions) {
+        if (!isExpanded) emptyList()
+        else categoryTransactions
             .sortedWith(compareByDescending<TransactionEntity> { it.amount }.thenByDescending { it.timestamp })
             .take(3)
     }
 
-    // Build daily spending series for the selected month for this category's sparkline
-    val sparklineData = remember(categoryTransactions, selectedDateMillis) {
-        val monthCal = Calendar.getInstance().apply {
+    // Build daily spending series lazily only when expanded
+    val sparklineData = remember(isExpanded, categoryTransactions, selectedDateMillis) {
+        if (!isExpanded) return@remember null
+        val cal = Calendar.getInstance().apply {
             timeInMillis = selectedDateMillis
             set(Calendar.DAY_OF_MONTH, 1)
         }
-        val year = monthCal.get(Calendar.YEAR)
-        val month = monthCal.get(Calendar.MONTH)
-        val daysInMonth = monthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH)
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val monthShort = FormatCache.formatMonthShort(cal.timeInMillis)
         val buckets = DoubleArray(daysInMonth)
-        val tmp = Calendar.getInstance()
         for (tx in categoryTransactions) {
-            tmp.timeInMillis = tx.timestamp
-            if (tmp.get(Calendar.YEAR) == year && tmp.get(Calendar.MONTH) == month) {
-                val idx = (tmp.get(Calendar.DAY_OF_MONTH) - 1).coerceIn(0, daysInMonth - 1)
+            cal.timeInMillis = tx.timestamp
+            if (cal.get(Calendar.YEAR) == year && cal.get(Calendar.MONTH) == month) {
+                val idx = (cal.get(Calendar.DAY_OF_MONTH) - 1).coerceIn(0, daysInMonth - 1)
                 buckets[idx] += tx.amount
             }
         }
         val peakVal = buckets.maxOrNull() ?: 0.0
         val peakIdx = buckets.indices.maxByOrNull { buckets[it] } ?: 0
-        val monthShort = SimpleDateFormat("MMM", Locale.getDefault()).format(monthCal.time)
         Triple(buckets, peakVal, "${peakIdx + 1} $monthShort" to peakIdx)
     }
-
-    val dateFormatter = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
 
     val borderColor = if (isExpanded) {
         category.color.copy(alpha = 0.42f)
@@ -278,8 +275,12 @@ fun ExpandableCategoryRankingCard(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(animProgress)
+                    .fillMaxWidth()
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = animProgress
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .clip(RankingProgressShape)
                     .background(category.color)
             )
@@ -306,7 +307,9 @@ fun ExpandableCategoryRankingCard(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // 1. Mini Daily Trend Sparkline
-                val (buckets, peakVal, peakMeta) = sparklineData
+                val spark = sparklineData
+                if (spark != null) {
+                val (buckets, peakVal, peakMeta) = spark
                 val (peakDateLabel, peakDayIndex) = peakMeta
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -355,6 +358,7 @@ fun ExpandableCategoryRankingCard(
                         )
                     }
                 }
+                }
 
                 // 2. Top 3 Entries inside this category
                 if (topEntries.isNotEmpty()) {
@@ -372,7 +376,7 @@ fun ExpandableCategoryRankingCard(
                         topEntries.forEach { tx ->
                             val title = tx.note.takeIf { it.isNotBlank() } ?: tx.category
                             val accName = accountNamesById[tx.accountId].orEmpty()
-                            val dateStr = dateFormatter.format(Date(tx.timestamp))
+                            val dateStr = FormatCache.formatDayMonth(tx.timestamp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

@@ -557,8 +557,23 @@ fun CategoryPickerSheet(
             AnimatedContent(
                 targetState = mode,
                 transitionSpec = {
-                    (fadeIn(tween(190)) + scaleIn(initialScale = 0.97f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f))) togetherWith
-                        (fadeOut(tween(130)) + scaleOut(targetScale = 0.98f, animationSpec = tween(130)))
+                    val forward = targetState == CategorySheetMode.CREATE
+                    (fadeIn(tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                        androidx.compose.animation.slideInHorizontally(
+                            tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        ) { width -> if (forward) (width * 0.14f).toInt() else -(width * 0.10f).toInt() } +
+                        scaleIn(
+                            initialScale = 0.985f,
+                            animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        )) togetherWith
+                        (fadeOut(tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                            androidx.compose.animation.slideOutHorizontally(
+                                tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                            ) { width -> if (forward) -(width * 0.08f).toInt() else (width * 0.14f).toInt() } +
+                            scaleOut(
+                                targetScale = 0.99f,
+                                animationSpec = tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                            ))
                 },
                 label = "category_sheet_mode",
                 modifier = Modifier.fillMaxSize()

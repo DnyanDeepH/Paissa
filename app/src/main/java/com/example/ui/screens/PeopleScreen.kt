@@ -1,8 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +77,7 @@ import com.example.ui.components.LiquidGlassActionPill
 import com.example.ui.components.LiquidGlassSegmentItem
 import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.components.LocalTopBarInsetPadding
+import com.example.ui.components.PrivacyRevealText
 import com.example.ui.components.SwipeableTransactionContainer
 import com.example.ui.components.rememberAnimatedDouble
 import com.example.ui.viewmodel.PaisaUiState
@@ -167,7 +175,10 @@ fun PeopleScreen(
         val targetName = personPendingDelete!!
         Dialog(
             onDismissRequest = { personPendingDelete = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -272,26 +283,8 @@ fun PeopleScreen(
         }
     }
 
-    // If a person is selected, show that person's dedicated full Record Page
-    if (selectedPerson != null) {
-        PersonRecordDetailPage(
-            person = selectedPerson,
-            accounts = uiState.accounts.map { it.account },
-            currencySymbol = uiState.currencySymbol,
-            currencyFormatter = currencyFormatter,
-            avatarColors = avatarColors,
-            onBack = onClosePersonRecord,
-            onYouGaveClick = { onAddMoneyToPerson(selectedPerson.personName, false) },
-            onYouGotClick = { onAddMoneyToPerson(selectedPerson.personName, true) },
-            onSettleAll = { onSettleAllForPerson(selectedPerson.personName) },
-            onExportPdf = { onExportPersonPdf(selectedPerson.personName) },
-            onRequestDeletePerson = { personPendingDelete = selectedPerson.personName },
-            onEditTransaction = onEditTransaction,
-            onDuplicateTransaction = onDuplicateTransaction,
-            onDeleteTransaction = onDeleteTransaction,
-            modifier = modifier
-        )
-        return
+    val accountEntities = remember(uiState.accounts) {
+        uiState.accounts.map { it.account }
     }
 
     // Real ledger aggregates computed strictly from uiState.peopleList
@@ -322,8 +315,49 @@ fun PeopleScreen(
 
     val topBarInset = LocalTopBarInsetPadding.current
 
-    LazyColumn(
-        modifier = modifier
+    AnimatedContent(
+        targetState = selectedPerson,
+        transitionSpec = {
+            if (targetState != null && initialState == null) {
+                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { (it * 0.18f).toInt() }) togetherWith
+                    (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                        slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -(it * 0.08f).toInt() })
+            } else if (targetState == null && initialState != null) {
+                (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -(it * 0.08f).toInt() }) togetherWith
+                    (fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                        slideOutHorizontally(tween(230, easing = FastOutSlowInEasing)) { (it * 0.18f).toInt() })
+            } else {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+            }
+        },
+        contentKey = { it?.personName ?: "__people_list__" },
+        label = "people_detail_slide",
+        modifier = modifier.fillMaxSize()
+    ) { detailPerson ->
+        if (detailPerson != null) {
+            PersonRecordDetailPage(
+                person = detailPerson,
+                accounts = accountEntities,
+                currencySymbol = uiState.currencySymbol,
+                hideBalances = uiState.hideBalances,
+                currencyFormatter = currencyFormatter,
+                avatarColors = avatarColors,
+                onBack = onClosePersonRecord,
+                onYouGaveClick = { onAddMoneyToPerson(detailPerson.personName, false) },
+                onYouGotClick = { onAddMoneyToPerson(detailPerson.personName, true) },
+                onSettleAll = { onSettleAllForPerson(detailPerson.personName) },
+                onExportPdf = { onExportPersonPdf(detailPerson.personName) },
+                onRequestDeletePerson = { personPendingDelete = detailPerson.personName },
+                onEditTransaction = onEditTransaction,
+                onDuplicateTransaction = onDuplicateTransaction,
+                onDeleteTransaction = onDeleteTransaction,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            LazyColumn(
+        modifier = Modifier
             .fillMaxSize()
             .testTag("people_screen"),
         contentPadding = PaddingValues(
@@ -362,12 +396,11 @@ fun PeopleScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${uiState.currencySymbol} ${currencyFormatter.format(rememberAnimatedDouble(uiState.totalLentPending))}",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = 30.sp,
-                                    fontFeatureSettings = "tnum"
-                                ),
+                            PrivacyRevealText(
+                                visibleText = "${uiState.currencySymbol} ${currencyFormatter.format(rememberAnimatedDouble(uiState.totalLentPending))}",
+                                hiddenText = "${uiState.currencySymbol} •••••",
+                                isHidden = uiState.hideBalances,
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -400,6 +433,8 @@ fun PeopleScreen(
                         LedgerStatTile(
                             label = "You'll Get",
                             value = "${uiState.currencySymbol}${currencyFormatter.format(totalYouWillGet)}",
+                            hiddenValue = "${uiState.currencySymbol}••••",
+                            isHidden = uiState.hideBalances,
                             dotColor = gaveAccent,
                             valueColor = if (totalYouWillGet > 0.0) gaveHighlight else Color.White,
                             modifier = Modifier.weight(1f)
@@ -407,6 +442,8 @@ fun PeopleScreen(
                         LedgerStatTile(
                             label = "You'll Give",
                             value = "${uiState.currencySymbol}${currencyFormatter.format(totalYouWillGive)}",
+                            hiddenValue = "${uiState.currencySymbol}••••",
+                            isHidden = uiState.hideBalances,
                             dotColor = skyAccent,
                             valueColor = if (totalYouWillGive > 0.0) skyAccent else Color.White,
                             modifier = Modifier.weight(1f)
@@ -664,11 +701,19 @@ fun PeopleScreen(
                         "${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalPending)}"
                     }
                 }
-                val formattedGave = remember(person.totalLent, uiState.currencySymbol) {
-                    "Gave ${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalLent)}"
+                val formattedGave = remember(person.totalLent, uiState.currencySymbol, uiState.hideBalances) {
+                    if (uiState.hideBalances) {
+                        "Gave ${uiState.currencySymbol}••••"
+                    } else {
+                        "Gave ${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalLent)}"
+                    }
                 }
-                val formattedGot = remember(person.totalGot, uiState.currencySymbol) {
-                    "Got ${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalGot)}"
+                val formattedGot = remember(person.totalGot, uiState.currencySymbol, uiState.hideBalances) {
+                    if (uiState.hideBalances) {
+                        "Got ${uiState.currencySymbol}••••"
+                    } else {
+                        "Got ${uiState.currencySymbol}${FormatCache.formatCurrency(person.totalGot)}"
+                    }
                 }
 
                 Column(
@@ -730,8 +775,10 @@ fun PeopleScreen(
 
                         // Right-aligned Balance + Status Pill
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = formattedPending,
+                            PrivacyRevealText(
+                                visibleText = formattedPending,
+                                hiddenText = "${uiState.currencySymbol}••••",
+                                isHidden = uiState.hideBalances,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (person.isFullySettled) gotHighlight else Color.White
@@ -833,6 +880,8 @@ fun PeopleScreen(
             }
         }
     }
+        }
+    }
 }
 
 @Composable
@@ -841,7 +890,9 @@ private fun LedgerStatTile(
     value: String,
     dotColor: Color,
     valueColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isHidden: Boolean = false,
+    hiddenValue: String = "••••"
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -870,8 +921,10 @@ private fun LedgerStatTile(
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = value,
+            PrivacyRevealText(
+                visibleText = value,
+                hiddenText = hiddenValue,
+                isHidden = isHidden,
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                 fontWeight = FontWeight.Bold,
                 color = valueColor,
@@ -887,6 +940,7 @@ private fun PersonRecordDetailPage(
     person: PersonWithDebts,
     accounts: List<AccountEntity>,
     currencySymbol: String,
+    hideBalances: Boolean,
     currencyFormatter: NumberFormat,
     avatarColors: List<Color>,
     onBack: () -> Unit,
@@ -1072,20 +1126,23 @@ private fun PersonRecordDetailPage(
                                 color = mutedText
                             )
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (person.isFullySettled) {
-                                    "All Settled"
-                                } else {
-                                    "$currencySymbol ${currencyFormatter.format(person.totalPending)}"
-                                },
-                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = when {
-                                    person.isFullySettled -> gotHighlight
-                                    person.netBalance >= 0 -> gaveHighlight
-                                    else -> skyAccent
-                                }
-                            )
+                            if (person.isFullySettled) {
+                                Text(
+                                    text = "All Settled",
+                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = gotHighlight
+                                )
+                            } else {
+                                PrivacyRevealText(
+                                    visibleText = "$currencySymbol ${currencyFormatter.format(person.totalPending)}",
+                                    hiddenText = "$currencySymbol •••••",
+                                    isHidden = hideBalances,
+                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (person.netBalance >= 0) gaveHighlight else skyAccent
+                                )
+                            }
                         }
 
                         Surface(
@@ -1123,6 +1180,8 @@ private fun PersonRecordDetailPage(
                         LedgerStatTile(
                             label = "Total You Gave",
                             value = "$currencySymbol${currencyFormatter.format(person.totalLent)}",
+                            hiddenValue = "$currencySymbol••••",
+                            isHidden = hideBalances,
                             dotColor = gaveAccent,
                             valueColor = Color.White,
                             modifier = Modifier.weight(1f)
@@ -1130,6 +1189,8 @@ private fun PersonRecordDetailPage(
                         LedgerStatTile(
                             label = "Total You Got",
                             value = "$currencySymbol${currencyFormatter.format(person.totalGot)}",
+                            hiddenValue = "$currencySymbol••••",
+                            isHidden = hideBalances,
                             dotColor = gotAccent,
                             valueColor = Color.White,
                             modifier = Modifier.weight(1f)
@@ -1332,8 +1393,10 @@ private fun PersonRecordDetailPage(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    Text(
-                        text = formattedAmount,
+                    PrivacyRevealText(
+                        visibleText = formattedAmount,
+                        hiddenText = "${if (isGotEntry) "+" else "-"}$currencySymbol••••",
+                        isHidden = hideBalances,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = entryHighlight

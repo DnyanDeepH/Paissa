@@ -47,6 +47,30 @@ object FormatCache {
         SimpleDateFormat("d MMM yyyy", Locale.getDefault())
     }
 
+    private val monthYearFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    }
+
+    private val monthYearShortFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("MMM yyyy", Locale.getDefault())
+    }
+
+    private val monthShortFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("MMM", Locale.getDefault())
+    }
+
+    private val dayOfWeekShortFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("EEE", Locale.getDefault())
+    }
+
+    private val dayHeaderShortFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("EEE, d MMM", Locale.getDefault())
+    }
+
+    private val dayHeaderFullFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault())
+    }
+
     fun formatCurrency(amount: Double): String =
         currencyFormatter.get()!!.format(amount)
 
@@ -67,4 +91,22 @@ object FormatCache {
 
     fun formatDayMonthYear(timestamp: Long): String =
         dayMonthYearFormatter.get()!!.format(Date(timestamp))
+
+    fun formatMonthYear(timestamp: Long): String =
+        monthYearFormatter.get()!!.format(Date(timestamp))
+
+    fun formatMonthYearShort(timestamp: Long): String =
+        monthYearShortFormatter.get()!!.format(Date(timestamp))
+
+    fun formatMonthShort(timestamp: Long): String =
+        monthShortFormatter.get()!!.format(Date(timestamp))
+
+    fun formatDayOfWeekShort(timestamp: Long): String =
+        dayOfWeekShortFormatter.get()!!.format(Date(timestamp))
+
+    fun formatDayHeaderShort(timestamp: Long): String =
+        dayHeaderShortFormatter.get()!!.format(Date(timestamp))
+
+    fun formatDayHeaderFull(timestamp: Long): String =
+        dayHeaderFullFormatter.get()!!.format(Date(timestamp))
 }

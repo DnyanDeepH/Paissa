@@ -338,6 +338,7 @@ fun IosSpringSwitch(
         label = "ios_switch_thumb_w"
     )
     val maxTravel = trackWidth - thumbPadding * 2 - thumbWidth
+    val density = LocalDensity.current
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) maxTravel else 0.dp,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 430f),
@@ -390,7 +391,7 @@ fun IosSpringSwitch(
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
+                    .offset { androidx.compose.ui.unit.IntOffset(with(density) { thumbOffset.roundToPx() }, 0) }
                     .size(width = thumbWidth, height = baseThumbSize)
                     .shadow(
                         elevation = 4.dp,
