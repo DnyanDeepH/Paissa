@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -83,6 +84,7 @@ import com.example.settings.PaisaPreferencesManager
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.IosSpringSwitch
 import com.example.ui.components.LiquidGlassSegmentItem
+import com.example.ui.components.paisaLiquidGlassCardSurface
 import com.example.ui.components.LiquidGlassSegmentedControl
 import com.example.ui.components.LocalTopBarInsetPadding
 import com.example.ui.viewmodel.PaisaUiState
@@ -1137,49 +1139,32 @@ fun SettingsScreen(
             onDismissRequest = { showClearConfirmDialog = false },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
+                dismissOnBackPress = false,
                 decorFitsSystemWindows = false
             )
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = cardBg,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                tonalElevation = 0.dp,
-                modifier = Modifier.fillMaxWidth(0.90f)
+            DialogKeyboardFirstBackHandler(onBack = { showClearConfirmDialog = false })
+
+            Box(
+                modifier = Modifier
+                    .imePadding()
+                    .padding(vertical = 16.dp)
+                    .fillMaxWidth(0.92f)
+                    .paisaLiquidGlassCardSurface(cornerRadius = 26)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 18.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(dangerAccent.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = dangerHighlight, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Reset All Data?",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { showClearConfirmDialog = false }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = mutedText, modifier = Modifier.size(18.dp))
-                        }
-                    }
+                    SettingsDialogHeader(
+                        title = "Reset All Data?",
+                        subtitle = "Permanent action • Cannot be undone",
+                        onDismiss = { showClearConfirmDialog = false }
+                    )
 
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = subtleBorder)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,15 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -43,16 +42,20 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.example.data.local.entity.AccountEntity
 import com.example.data.model.AccountType
 import com.example.data.model.TransactionType
@@ -68,6 +73,8 @@ import com.example.settings.ManagedCategoryRow
 import com.example.settings.PaisaPreferencesManager
 import com.example.settings.PaisaSettings
 import com.example.ui.components.FrostedGlassButton
+import com.example.ui.components.LiquidGlassCircleIconButton
+import com.example.ui.components.paisaLiquidGlassCardSurface
 import java.util.Locale
 
 private val DialogCardBg = Color(0xFF131923)
@@ -79,37 +86,59 @@ private val DialogBlue = Color(0xFF0284C7)
 private val DialogExpense = Color(0xFFFF3D57)
 private val DialogIncome = Color(0xFF00C853)
 
+private val DialogDivider = Color.White.copy(alpha = 0.08f)
+
+/**
+ * Intercepts Back inside a floating card Dialog window so an open keyboard closes first
+ * before running [onBack] (e.g. stepping back inside the card or dismissing it).
+ */
+@Composable
+internal fun DialogKeyboardFirstBackHandler(
+    onBack: () -> Unit
+) {
+    val dialogView = LocalView.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val currentOnBack by rememberUpdatedState(onBack)
+
+    DisposableEffect(dialogView) {
+        val backDispatcher = dialogView.findViewTreeOnBackPressedDispatcherOwner()?.onBackPressedDispatcher
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val rootInsets = ViewCompat.getRootWindowInsets(dialogView)
+                val isKeyboardOpen = rootInsets?.isVisible(WindowInsetsCompat.Type.ime()) == true ||
+                    (rootInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0) > 0
+                if (isKeyboardOpen) {
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                } else {
+                    currentOnBack()
+                }
+            }
+        }
+        backDispatcher?.addCallback(callback)
+        onDispose {
+            callback.remove()
+        }
+    }
+}
+
 @Composable
 internal fun SettingsDialogHeader(
-    icon: ImageVector,
-    iconTint: Color,
     title: String,
     subtitle: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    closeButtonTestTag: String? = null
 ) {
     Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(iconTint.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 maxLines = 1,
@@ -117,20 +146,21 @@ internal fun SettingsDialogHeader(
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = DialogMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(
+        LiquidGlassCircleIconButton(
             onClick = onDismiss,
-            modifier = Modifier.size(34.dp)
+            contentDescription = "Close",
+            modifier = if (closeButtonTestTag != null) Modifier.testTag(closeButtonTestTag) else Modifier
         ) {
             Icon(
                 imageVector = Icons.Default.Close,
                 contentDescription = "Close",
-                tint = DialogMuted,
+                tint = Color.White,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -148,28 +178,34 @@ fun DefaultAccountDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
             decorFitsSystemWindows = false
         )
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = DialogCardBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        DialogKeyboardFirstBackHandler(onBack = onDismiss)
+
+        Box(
             modifier = Modifier
+                .imePadding()
+                .padding(vertical = 16.dp)
                 .fillMaxWidth(0.92f)
+                .heightIn(max = 720.dp)
+                .paisaLiquidGlassCardSurface(cornerRadius = 26)
                 .testTag("default_account_dialog")
         ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
                 SettingsDialogHeader(
-                    icon = Icons.Default.AccountBalanceWallet,
-                    iconTint = DialogSky,
                     title = "Default Account",
                     subtitle = "Pre-selected for new entries & widget",
                     onDismiss = onDismiss
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = DialogBorder)
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = DialogDivider)
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.forEach { acc ->
@@ -265,27 +301,34 @@ fun ManageCategoriesDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
             decorFitsSystemWindows = false
         )
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = DialogCardBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        DialogKeyboardFirstBackHandler(onBack = onDismiss)
+
+        Box(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 640.dp)
+                .imePadding()
+                .padding(vertical = 16.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 720.dp)
+                .paisaLiquidGlassCardSurface(cornerRadius = 26)
                 .testTag("manage_categories_dialog")
         ) {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
                 SettingsDialogHeader(
-                    icon = Icons.Default.Category,
-                    iconTint = DialogSky,
                     title = "Manage Categories",
                     subtitle = "Add, rename, or hide categories",
                     onDismiss = onDismiss
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = DialogDivider)
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Expense / Income Segmented Switch
                 Surface(
@@ -567,31 +610,34 @@ fun PdfDefaultsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
             decorFitsSystemWindows = false
         )
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = DialogCardBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        DialogKeyboardFirstBackHandler(onBack = onDismiss)
+
+        Box(
             modifier = Modifier
+                .imePadding()
+                .padding(vertical = 16.dp)
                 .fillMaxWidth(0.92f)
+                .heightIn(max = 720.dp)
+                .paisaLiquidGlassCardSurface(cornerRadius = 26)
                 .testTag("pdf_defaults_dialog")
         ) {
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 18.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 SettingsDialogHeader(
-                    icon = Icons.Default.PictureAsPdf,
-                    iconTint = DialogSky,
                     title = "PDF Statement Defaults",
                     subtitle = "Pre-fill holder name, currency & dates",
                     onDismiss = onDismiss
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = DialogBorder)
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = DialogDivider)
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
@@ -756,27 +802,33 @@ fun ReminderTimeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
             decorFitsSystemWindows = false
         )
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = DialogCardBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        DialogKeyboardFirstBackHandler(onBack = onDismiss)
+
+        Box(
             modifier = Modifier
-                .fillMaxWidth(0.90f)
+                .imePadding()
+                .padding(vertical = 16.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 720.dp)
+                .paisaLiquidGlassCardSurface(cornerRadius = 26)
                 .testTag("reminder_time_dialog")
         ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
                 SettingsDialogHeader(
-                    icon = Icons.Default.NotificationsActive,
-                    iconTint = DialogSky,
                     title = "Reminder Time",
                     subtitle = "Choose when Paisa nudges you daily",
                     onDismiss = onDismiss
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = DialogBorder)
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = DialogDivider)
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Current Selected Time Display

@@ -30,8 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -50,7 +53,6 @@ private val HighlightedWeeklyBarBrush = Brush.verticalGradient(
 private val MutedWeeklyBarBrush = Brush.verticalGradient(
     colors = listOf(Color(0xFF64748B), Color(0xFF475569))
 )
-private val WeeklyBarShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
 private val WeeklyTrackShape = RoundedCornerShape(6.dp)
 
 @Composable
@@ -191,7 +193,7 @@ fun PaisaWeeklyBarChart(
                             } else {
                                 0f
                             }
-                            val animatedFraction by animateFloatAsState(
+                            val animatedFractionState = animateFloatAsState(
                                 targetValue = targetFraction,
                                 animationSpec = spring(
                                     dampingRatio = 0.72f,
@@ -202,6 +204,19 @@ fun PaisaWeeklyBarChart(
                             val isToday = day.isToday
                             val isSelected = selectedDayIndex == index
                             val isHighlighted = isSelected || (selectedDayIndex == null && isToday)
+                            val barBrush = if (isHighlighted) HighlightedWeeklyBarBrush else MutedWeeklyBarBrush
+                            val baselineColor = if (isHighlighted) skyAccent.copy(alpha = 0.55f) else Color(0xFF334155)
+                            val compactLabel = remember(day.amount) {
+                                when {
+                                    day.amount <= 0.0 -> ""
+                                    day.amount >= 100000 -> "${(day.amount / 100000).toInt()}L"
+                                    day.amount >= 1000 -> {
+                                        val k = day.amount / 1000.0
+                                        if (k >= 10) "${k.toInt()}k" else String.format(Locale.US, "%.1fk", k)
+                                    }
+                                    else -> day.amount.toInt().toString()
+                                }
+                            }
 
                             Column(
                                 modifier = Modifier
@@ -220,15 +235,7 @@ fun PaisaWeeklyBarChart(
                                     modifier = Modifier.height(16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (day.amount > 0) {
-                                        val compactLabel = when {
-                                            day.amount >= 100000 -> "${(day.amount / 100000).toInt()}L"
-                                            day.amount >= 1000 -> {
-                                                val k = day.amount / 1000.0
-                                                if (k >= 10) "${k.toInt()}k" else String.format(Locale.US, "%.1fk", k)
-                                            }
-                                            else -> day.amount.toInt().toString()
-                                        }
+                                    if (compactLabel.isNotEmpty()) {
                                         Text(
                                             text = compactLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
@@ -241,48 +248,36 @@ fun PaisaWeeklyBarChart(
 
                                 Spacer(modifier = Modifier.height(4.dp))
 
-                                // Bar column container
+                                // Bar column container: draw-phase bar rendering avoids per-frame relayout/recomposition
                                 Box(
                                     modifier = Modifier
                                         .width(20.dp)
-                                        .height(86.dp),
-                                    contentAlignment = Alignment.BottomCenter
-                                ) {
-                                    // Subtle slim track
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(86.dp)
-                                            .clip(WeeklyTrackShape)
-                                            .background(trackBg.copy(alpha = 0.55f))
-                                    )
-
-                                    // Smoothly morphed bar or subtle baseline tick for ₹0 days
-                                    if (animatedFraction > 0.01f) {
-                                        val effectiveHeight = (86f * animatedFraction).coerceAtLeast(4f)
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(effectiveHeight.dp)
-                                                .clip(WeeklyBarShape)
-                                                .background(
-                                                    if (isHighlighted) HighlightedWeeklyBarBrush
-                                                    else MutedWeeklyBarBrush
+                                        .height(86.dp)
+                                        .clip(WeeklyTrackShape)
+                                        .background(trackBg.copy(alpha = 0.55f))
+                                        .drawBehind {
+                                            val frac = animatedFractionState.value
+                                            if (frac > 0.01f) {
+                                                val barH = (size.height * frac).coerceAtLeast(4.dp.toPx())
+                                                val topY = size.height - barH
+                                                val cr = 6.dp.toPx().coerceAtMost(barH * 0.5f)
+                                                drawRoundRect(
+                                                    brush = barBrush,
+                                                    topLeft = Offset(0f, topY),
+                                                    size = Size(size.width, barH + cr),
+                                                    cornerRadius = CornerRadius(cr, cr)
                                                 )
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(3.dp)
-                                                .clip(RoundedCornerShape(2.dp))
-                                                .background(
-                                                    if (isHighlighted) skyAccent.copy(alpha = 0.55f)
-                                                    else Color(0xFF334155)
+                                            } else {
+                                                val tickH = 3.dp.toPx()
+                                                drawRoundRect(
+                                                    color = baselineColor,
+                                                    topLeft = Offset(0f, size.height - tickH),
+                                                    size = Size(size.width, tickH),
+                                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                                                 )
-                                        )
-                                    }
-                                }
+                                            }
+                                        }
+                                )
 
                                 Spacer(modifier = Modifier.height(8.dp))
 

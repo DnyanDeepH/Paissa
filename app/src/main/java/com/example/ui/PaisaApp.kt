@@ -198,18 +198,10 @@ fun PaisaApp(
                         val exitOffset = { fullWidth: Int ->
                             if (forward) -(fullWidth * 0.03f).toInt() else (fullWidth * 0.03f).toInt()
                         }
-                        (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
-                            slideInHorizontally(tween(240, easing = FastOutSlowInEasing), enterOffset) +
-                            scaleIn(
-                                initialScale = 0.982f,
-                                animationSpec = tween(240, easing = FastOutSlowInEasing)
-                            )) togetherWith
-                            (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                                slideOutHorizontally(tween(180, easing = FastOutSlowInEasing), exitOffset) +
-                                scaleOut(
-                                    targetScale = 0.99f,
-                                    animationSpec = tween(160, easing = FastOutSlowInEasing)
-                                ))
+                        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(220, easing = FastOutSlowInEasing), enterOffset)) togetherWith
+                            (fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(tween(170, easing = FastOutSlowInEasing), exitOffset))
                     },
                     label = "tab_depth_transition",
                     modifier = Modifier.fillMaxSize()

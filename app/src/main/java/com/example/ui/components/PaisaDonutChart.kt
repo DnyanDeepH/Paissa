@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -67,8 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.viewmodel.CategorySpending
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.util.FormatCache
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
@@ -108,12 +109,6 @@ fun PaisaDonutChart(
                 targetValue = 1f,
                 animationSpec = spring(dampingRatio = 0.80f, stiffness = 170f)
             )
-        }
-    }
-
-    val currencyFormatter = remember {
-        NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = 0
         }
     }
 
@@ -363,7 +358,7 @@ fun PaisaDonutChart(
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$currencySymbol${currencyFormatter.format(item.totalAmount)}",
+                                    text = "$currencySymbol${FormatCache.formatCurrencyWhole(item.totalAmount)}",
                                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White,
@@ -387,7 +382,7 @@ fun PaisaDonutChart(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "$currencySymbol${currencyFormatter.format(animTotalExpense)}",
+                                    text = "$currencySymbol${FormatCache.formatCurrencyWhole(animTotalExpense)}",
                                     style = MaterialTheme.typography.titleLarge.copy(
                                         fontSize = 21.sp,
                                         fontFeatureSettings = "tnum"
@@ -468,9 +463,22 @@ fun PaisaDonutChart(
                                 topCategories.forEachIndexed { idx, item ->
                                     val isSelected = selectedIndex == idx
                                     val isDimmed = selectedIndex != null && !isSelected
-                                    val frac = ((item.totalAmount / maxCatAmount).toFloat() * animatedProgress.value)
-                                        .coerceIn(0.08f, 1f)
-                                    val barHeightDp = (130f * frac).dp
+                                    val ratio = (item.totalAmount / maxCatAmount).toFloat()
+                                    val barBrush = remember(item.color, isDimmed) {
+                                        Brush.verticalGradient(
+                                            colors = if (isDimmed) {
+                                                listOf(
+                                                    item.color.copy(alpha = 0.35f),
+                                                    item.color.copy(alpha = 0.20f)
+                                                )
+                                            } else {
+                                                listOf(
+                                                    item.color,
+                                                    item.color.copy(alpha = 0.65f)
+                                                )
+                                            }
+                                        )
+                                    }
 
                                     Column(
                                         modifier = Modifier
@@ -495,23 +503,20 @@ fun PaisaDonutChart(
                                         Box(
                                             modifier = Modifier
                                                 .width(24.dp)
-                                                .height(barHeightDp)
+                                                .height(130.dp)
                                                 .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        colors = if (isDimmed) {
-                                                            listOf(
-                                                                item.color.copy(alpha = 0.35f),
-                                                                item.color.copy(alpha = 0.20f)
-                                                            )
-                                                        } else {
-                                                            listOf(
-                                                                item.color,
-                                                                item.color.copy(alpha = 0.65f)
-                                                            )
-                                                        }
+                                                .drawBehind {
+                                                    val frac = (ratio * animatedProgress.value).coerceIn(0.08f, 1f)
+                                                    val barH = size.height * frac
+                                                    val topY = size.height - barH
+                                                    val cr = 7.dp.toPx().coerceAtMost(barH * 0.5f)
+                                                    drawRoundRect(
+                                                        brush = barBrush,
+                                                        topLeft = Offset(0f, topY),
+                                                        size = Size(size.width, barH + cr),
+                                                        cornerRadius = CornerRadius(cr, cr)
                                                     )
-                                                )
+                                                }
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
@@ -565,7 +570,7 @@ fun PaisaDonutChart(
                             )
                         }
                         Text(
-                            text = "$currencySymbol${currencyFormatter.format(item.totalAmount)}  •  ${(item.percentage * 100).toInt()}%",
+                            text = "$currencySymbol${FormatCache.formatCurrencyWhole(item.totalAmount)}  •  ${(item.percentage * 100).toInt()}%",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White

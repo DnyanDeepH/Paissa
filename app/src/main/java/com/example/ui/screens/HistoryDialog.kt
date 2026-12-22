@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
@@ -65,9 +65,8 @@ import com.example.data.model.DefaultCategories
 import com.example.data.model.TransactionType
 import com.example.ui.components.FrostedGlassButton
 import com.example.ui.components.LiquidGlassFilterChip
+import com.example.ui.components.paisaLiquidGlassCardSurface
 import com.example.util.FormatCache
-import java.text.NumberFormat
-import java.util.Locale
 
 private val HistoryCardShape = RoundedCornerShape(16.dp)
 private val HistoryIconShape = RoundedCornerShape(11.dp)
@@ -106,15 +105,31 @@ fun DeletedHistoryDialog(
     onDismiss: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val currencyFormatter = remember {
-        NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = 2
-            minimumFractionDigits = 0
-        }
-    }
 
     var activeFilter by remember { mutableStateOf(HistoryTypeFilter.ALL) }
     var confirmClearAll by remember { mutableStateOf(false) }
+
+    val countsByFilter = remember(items) {
+        var expenseCount = 0
+        var incomeCount = 0
+        var peopleCount = 0
+        var transferCount = 0
+        items.forEach { entity ->
+            when (entity.type) {
+                TransactionType.EXPENSE.name -> expenseCount++
+                TransactionType.INCOME.name -> incomeCount++
+                TransactionType.LENT.name -> peopleCount++
+                TransactionType.TRANSFER.name -> transferCount++
+            }
+        }
+        mapOf(
+            HistoryTypeFilter.ALL to items.size,
+            HistoryTypeFilter.EXPENSE to expenseCount,
+            HistoryTypeFilter.INCOME to incomeCount,
+            HistoryTypeFilter.PEOPLE to peopleCount,
+            HistoryTypeFilter.TRANSFER to transferCount
+        )
+    }
 
     val filteredItems = remember(items, activeFilter) {
         when (activeFilter) {
@@ -126,99 +141,54 @@ fun DeletedHistoryDialog(
         }
     }
 
-    val cardBg = Color(0xFF131923)
     val innerBg = Color(0xFF1B2432)
-    val subtleBorder = Color.White.copy(alpha = 0.10f)
+    val subtleBorder = Color.White.copy(alpha = 0.08f)
     val mutedText = Color(0xFF94A3B8)
     val skyAccent = Color(0xFF38BDF8)
     val actionBlue = Color(0xFF0284C7)
     val incomeGreen = Color(0xFF00C853)
-    val incomeHighlight = Color(0xFF69F0AE)
     val expenseRed = Color(0xFFFF3D57)
-    val expenseHighlight = Color(0xFFFF8A80)
     val lentAccent = Color(0xFFFF6D00)
-    val lentHighlight = Color(0xFFFFAB40)
     val amberAccent = Color(0xFFF59E0B)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
             decorFitsSystemWindows = false
         )
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = cardBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            tonalElevation = 0.dp,
+        DialogKeyboardFirstBackHandler(onBack = onDismiss)
+
+        Box(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
+                .imePadding()
+                .padding(vertical = 16.dp)
+                .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.84f)
+                .paisaLiquidGlassCardSurface(cornerRadius = 26)
                 .testTag("deleted_history_dialog")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(amberAccent.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = null,
-                            tint = amberAccent,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "History",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = if (items.isEmpty()) {
-                                "Deleted transactions appear here"
-                            } else {
-                                "${items.size} deleted ${if (items.size == 1) "entry" else "entries"} • Restore independently"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = mutedText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("close_history_dialog_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close History",
-                            tint = mutedText,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
+                SettingsDialogHeader(
+                    title = "History",
+                    subtitle = if (items.isEmpty()) {
+                        "Deleted transactions appear here"
+                    } else {
+                        "${items.size} deleted ${if (items.size == 1) "entry" else "entries"} • Restore independently"
+                    },
+                    onDismiss = onDismiss,
+                    closeButtonTestTag = "close_history_dialog_btn"
+                )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 HorizontalDivider(color = subtleBorder)
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Type Filter Pills
                 if (items.isNotEmpty()) {
@@ -239,13 +209,7 @@ fun DeletedHistoryDialog(
                                 HistoryTypeFilter.PEOPLE -> lentAccent
                                 HistoryTypeFilter.TRANSFER -> actionBlue
                             }
-                            val count = when (filter) {
-                                HistoryTypeFilter.ALL -> items.size
-                                HistoryTypeFilter.EXPENSE -> items.count { it.type == TransactionType.EXPENSE.name }
-                                HistoryTypeFilter.INCOME -> items.count { it.type == TransactionType.INCOME.name }
-                                HistoryTypeFilter.PEOPLE -> items.count { it.type == TransactionType.LENT.name }
-                                HistoryTypeFilter.TRANSFER -> items.count { it.type == TransactionType.TRANSFER.name }
-                            }
+                            val count = countsByFilter[filter] ?: 0
                             LiquidGlassFilterChip(
                                 selected = isSelected,
                                 onClick = {
@@ -338,7 +302,6 @@ fun DeletedHistoryDialog(
                             DeletedHistoryItemCard(
                                 item = item,
                                 currencySymbol = currencySymbol,
-                                currencyFormatter = currencyFormatter,
                                 hideBalances = hideBalances,
                                 onRestore = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -472,7 +435,6 @@ fun DeletedHistoryDialog(
 private fun DeletedHistoryItemCard(
     item: DeletedTransactionEntity,
     currencySymbol: String,
-    currencyFormatter: NumberFormat,
     hideBalances: Boolean,
     onRestore: () -> Unit,
     onDeletePermanently: () -> Unit,

@@ -1,7 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,19 +20,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
@@ -36,8 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,8 +68,11 @@ import com.example.data.local.entity.RecurringEntryEntity
 import com.example.data.model.CategoryItem
 import com.example.data.model.TransactionType
 import com.example.ui.components.FrostedGlassButton
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.ui.components.IosSpringSwitch
+import com.example.ui.components.LiquidGlassSegmentItem
+import com.example.ui.components.LiquidGlassSegmentedControl
+import com.example.ui.components.paisaLiquidGlassCardSurface
+import com.example.util.FormatCache
 
 @Composable
 fun RecurringEntriesDialog(
@@ -108,7 +116,6 @@ fun RecurringEntriesDialog(
     var dayOfMonth by remember { mutableIntStateOf(1) }
     var noteText by remember { mutableStateOf("") }
 
-    val cardBg = Color(0xFF131923)
     val innerBg = Color(0xFF1B2432)
     val subtleBorder = Color.White.copy(alpha = 0.12f)
     val mutedText = Color(0xFF94A3B8)
@@ -117,80 +124,99 @@ fun RecurringEntriesDialog(
     val expenseRed = Color(0xFFFF3D57)
     val incomeGreen = Color(0xFF00C853)
 
-    val fmt = remember {
-        NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = 2
-            minimumFractionDigits = 0
-        }
-    }
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            dismissOnBackPress = false,
             decorFitsSystemWindows = false
         )
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = cardBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        DialogKeyboardFirstBackHandler(
+            onBack = {
+                if (showAddForm && entries.isNotEmpty()) {
+                    showAddForm = false
+                } else {
+                    onDismiss()
+                }
+            }
+        )
+
+        Box(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 660.dp)
+                .imePadding()
+                .padding(vertical = 16.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 720.dp)
+                .paisaLiquidGlassCardSurface(cornerRadius = 26)
                 .testTag("recurring_entries_dialog")
         ) {
-            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
                 SettingsDialogHeader(
-                    icon = Icons.Default.Autorenew,
-                    iconTint = skyAccent,
                     title = "Recurring Entries",
                     subtitle = "Auto-log rent, salary & subscriptions monthly",
                     onDismiss = onDismiss
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = subtleBorder)
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                if (showAddForm) {
+                AnimatedContent(
+                    targetState = showAddForm,
+                    transitionSpec = {
+                        if (targetState) {
+                            (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { (it * 0.10f).toInt() }) togetherWith
+                                (fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                                    slideOutHorizontally(tween(170, easing = FastOutSlowInEasing)) { -(it * 0.06f).toInt() })
+                        } else {
+                            (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -(it * 0.06f).toInt() }) togetherWith
+                                (fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                                    slideOutHorizontally(tween(170, easing = FastOutSlowInEasing)) { (it * 0.10f).toInt() })
+                        }
+                    },
+                    label = "recurring_form_list_transition",
+                    modifier = Modifier.weight(1f, fill = false)
+                ) { isAddMode ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                if (isAddMode) {
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Type selector
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        // Sliding Apple-style Liquid Glass 2-Tab Switcher (Monthly Expense / Monthly Income)
+                        val modeSegments = remember {
                             listOf(
-                                TransactionType.EXPENSE to "Monthly Expense",
-                                TransactionType.INCOME to "Monthly Income"
-                            ).forEach { (type, label) ->
-                                val active = selectedType == type
-                                val accent = if (type == TransactionType.INCOME) incomeGreen else expenseRed
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (active) accent.copy(alpha = 0.24f) else innerBg,
-                                    border = BorderStroke(1.dp, if (active) accent else subtleBorder),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { selectedType = type }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (active) Color.White else mutedText
-                                        )
-                                    }
-                                }
-                            }
+                                LiquidGlassSegmentItem(
+                                    label = "Monthly Expense",
+                                    tintColor = expenseRed,
+                                    icon = Icons.Default.Check,
+                                    testTag = "recurring_type_expense"
+                                ),
+                                LiquidGlassSegmentItem(
+                                    label = "Monthly Income",
+                                    tintColor = incomeGreen,
+                                    icon = Icons.Default.Check,
+                                    testTag = "recurring_type_income"
+                                )
+                            )
                         }
+                        LiquidGlassSegmentedControl(
+                            items = modeSegments,
+                            selectedIndex = if (selectedType == TransactionType.INCOME) 1 else 0,
+                            onSelect = { idx ->
+                                selectedType = if (idx == 1) TransactionType.INCOME else TransactionType.EXPENSE
+                            },
+                            height = 46.dp,
+                            cornerRadius = 16.dp
+                        )
 
                         OutlinedTextField(
                             value = titleText,
@@ -465,8 +491,8 @@ fun RecurringEntriesDialog(
                                             )
                                         }
                                         Text(
-                                            text = "${if (isIncome) "+" else "-"}$currencySymbol${fmt.format(item.amount)}",
-                                            style = MaterialTheme.typography.titleSmall,
+                                            text = "${if (isIncome) "+" else "-"}$currencySymbol${FormatCache.formatCurrency(item.amount)}",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.ExtraBold,
                                             color = if (isIncome) Color(0xFF69F0AE) else Color(0xFFFF8A80)
                                         )
@@ -482,17 +508,12 @@ fun RecurringEntriesDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Switch(
+                                            IosSpringSwitch(
                                                 checked = item.isActive,
                                                 onCheckedChange = { onToggleActive(item) },
-                                                colors = SwitchDefaults.colors(
-                                                    checkedThumbColor = Color.White,
-                                                    checkedTrackColor = actionBlue,
-                                                    uncheckedThumbColor = mutedText,
-                                                    uncheckedTrackColor = cardBg
-                                                )
+                                                activeColor = actionBlue
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = if (item.isActive) "Auto monthly" else "Paused",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -567,6 +588,8 @@ fun RecurringEntriesDialog(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Add Recurring Entry", fontWeight = FontWeight.Bold)
                     }
+                }
+                }
                 }
             }
         }

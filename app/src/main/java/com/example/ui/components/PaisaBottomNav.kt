@@ -629,18 +629,26 @@ fun PaisaBottomNav(
             val unitWidthPx by rememberUpdatedState(with(density) { unitWidth.toPx().coerceAtLeast(1f) })
             val dragThresholdPx by rememberUpdatedState(with(density) { 5.dp.toPx() })
 
-            // 1. Cradled Frosted Obsidian Track + Gliding Liquid Glass Lens + 4 Tab Items
+            // 1. Soft convex hardware-accelerated drop shadow behind the cradled track
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(trackHeight)
                     .align(Alignment.BottomCenter)
                     .shadow(
-                        elevation = 14.dp,
-                        shape = cradledTrackShape,
-                        ambientColor = Color.Black.copy(alpha = 0.65f),
-                        spotColor = Color.Black.copy(alpha = 0.78f)
+                        elevation = 12.dp,
+                        shape = RoundedCornerShape(trackHeight / 2f),
+                        ambientColor = Color.Black.copy(alpha = 0.62f),
+                        spotColor = Color.Black.copy(alpha = 0.74f)
                     )
+            )
+
+            // 2. Cradled Frosted Obsidian Track + Gliding Liquid Glass Lens + 4 Tab Items
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(trackHeight)
+                    .align(Alignment.BottomCenter)
                     .clip(cradledTrackShape)
                     .pointerInput(items.size) {
                         val lastTabIndex = items.lastIndex

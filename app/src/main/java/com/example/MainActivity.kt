@@ -97,14 +97,9 @@ class MainActivity : FragmentActivity() {
                         x = loc[0] + renderedWidth * 0.5f,
                         y = loc[1] + renderedHeight * 0.5f
                     )
-                    splashScreenView.post {
-                        isSplashDismissed = true
-                        splashScreenView.remove()
-                    }
-                } else {
-                    isSplashDismissed = true
-                    splashScreenView.remove()
                 }
+                isSplashDismissed = true
+                splashScreenView.remove()
             }
         }
         enableEdgeToEdge(
@@ -147,6 +142,12 @@ class MainActivity : FragmentActivity() {
                             targetPx = topBarIconPx
                         )
                         fastLockConfig.isLockEnabled
+                    }
+                    // Spread VM creation onto its own frame before mounting PaisaApp so
+                    // no single Choreographer frame stalls SurfaceSyncGroup(wmsSync-VRI[MainActivity]#2).
+                    if (!locked) {
+                        viewModel
+                        withFrameNanos { }
                     }
                     isAppLocked = locked
                     isFirstFrameCommitted = true
