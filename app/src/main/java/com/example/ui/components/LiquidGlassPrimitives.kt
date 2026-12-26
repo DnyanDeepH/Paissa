@@ -429,7 +429,6 @@ fun LiquidGlassFilterChip(
     val chipScale by animateFloatAsState(
         targetValue = when {
             isPressed -> 0.94f
-            selected -> 1.02f
             else -> 1f
         },
         animationSpec = spring(dampingRatio = 0.66f, stiffness = 440f),
